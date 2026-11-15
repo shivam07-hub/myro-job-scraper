@@ -141,6 +141,7 @@ def test_direct_endpoint_routes() -> None:
         "Premji Invest": "zoho_recruit",
         "SBI Mutual Fund": "workline",
         "Lodha Group": "peoplestrong",
+        "Macquarie Group": "avature",
         "UBS": "ubs_brassring",
         "BDO India": "bdo_firecrawl",
         "ICICI Bank": "icici_careers",
