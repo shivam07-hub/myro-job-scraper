@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers.base import ProviderResult, ScrapeReason
+from providers.base import PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from schema import Portal
 from utils import is_india, strip_html
 
@@ -108,6 +108,10 @@ def _scrape_ripplehire(portal: Portal, max_jobs: int | None = None) -> list[dict
             payload = r.json()
         except Exception as e:
             _log.error(f"    [ERROR] RippleHire {company} page={page}: {e}")
+            # A lost later page is not the end of the board: returning the
+            # prefix as complete would close every posting past it.
+            if page > 0 and is_transport_failure(e):
+                raise PartialSnapshot(jobs, f"page {page} failed: {e}") from e
             return jobs or None
 
         docs = _extract_listing_docs(payload)
