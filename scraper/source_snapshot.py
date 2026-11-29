@@ -116,6 +116,7 @@ def finalize_source_snapshot(
     eligible_job_ids: dict[str, set[str]] | None = None,
     company_scope: str | None = None,
     failed_imports: list[str] | None = None,
+    role_cards: dict[str, list[dict]] | None = None,
 ) -> dict[str, Any]:
     """Seen/missing lifecycle, then full-scope age delist.
 
@@ -134,6 +135,7 @@ def finalize_source_snapshot(
         dry_run=dry_run,
         write_skill_facts=write_skill_facts,
         eligible_job_ids=eligible_job_ids,
+        role_cards=role_cards,
     )
     if company_scope:
         summary["age_delist"] = {"skipped": True, "reason": "company_scope"}

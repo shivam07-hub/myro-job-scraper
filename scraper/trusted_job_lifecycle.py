@@ -15,6 +15,7 @@ from company_skill_rollup import (
 )
 from lifecycle_writer import apply_missing as _apply_missing
 from lifecycle_writer import apply_seen as _apply_seen
+from job_postings import sync_company_postings
 from postgrest_pages import read_all_rows
 
 
@@ -166,12 +167,17 @@ def sync_import_run(
     dry_run: bool,
     write_skill_facts: bool = True,
     eligible_job_ids: dict[str, set[str]] | None = None,
+    role_cards: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, int]:
     grouped = _load_company_jobs(
         json_files,
         eligible_companies,
         eligible_job_ids=eligible_job_ids,
     )
+    # A role-card company published cards, not the postings in its jobs.json.
+    for company, cards in (role_cards or {}).items():
+        if company in eligible_companies:
+            grouped[company] = cards
     summary = {"complete": 0, "partial": 0, "failed": 0}
     for company, jobs in sorted(grouped.items()):
         result = sync_company_run(
@@ -200,14 +206,15 @@ def sync_company_run(
     write_skill_facts: bool = True,
 ) -> SourceRunAssessment:
     current_ids = {str(job.get("job_id")) for job in jobs if job.get("job_id")}
+    observed = observed_postings(jobs)
     if dry_run:
-        return assess_source_run(current_count=len(current_ids), prior_good_count=None)
+        return assess_source_run(current_count=observed, prior_good_count=None)
 
     company_id = _resolve_company(sb, company)
     existing = _fetch_company_jobs(sb, company_id)
     prior_good = _prior_good_count(sb, company_id)
     assessment = assess_source_run(
-        current_count=len(current_ids), prior_good_count=prior_good
+        current_count=observed, prior_good_count=prior_good
     )
     if quality_status != "ok" and assessment.status == "complete":
         assessment = SourceRunAssessment(
@@ -226,7 +233,7 @@ def sync_company_run(
         company=company,
         company_id=company_id,
         source_key=source_key,
-        current_count=len(current_ids),
+        current_count=observed,
         prior_good_count=prior_good,
         assessment=assessment,
         jobs=jobs,
@@ -260,11 +267,33 @@ def sync_company_run(
         _apply_missing(
             sb, existing, current_ids, source_run_id=source_run_id, now=now
         )
+    cards = [job for job in jobs if "_postings" in job]
+    if cards:
+        sync_company_postings(
+            sb,
+            company=company,
+            cards=cards,
+            source_run_id=source_run_id,
+            complete=assessment.status == "complete",
+            now=now,
+        )
     log.info(
-        "Lifecycle %s: %s (%s current, %s prior good)",
-        company, assessment.status, len(current_ids), prior_good or 0,
+        "Lifecycle %s: %s (%s current, %s observed, %s prior good)",
+        company, assessment.status, len(current_ids), observed, prior_good or 0,
     )
     return assessment
+
+
+def observed_postings(jobs: list[dict[str, Any]]) -> int:
+    """Openings this run saw: a role card counts its postings, a listing counts one.
+
+    Coverage compares this with the last complete run, so a company that
+    switches to role cards (10,729 postings -> 615 cards) is not mistaken for
+    a broken scrape, and its old per-posting rows close on the first complete
+    card run.
+    """
+    by_id = {str(job.get("job_id")): job for job in jobs if job.get("job_id")}
+    return sum(max(1, int(job.get("open_postings") or 1)) for job in by_id.values())
 
 
 def _load_company_jobs(

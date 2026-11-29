@@ -57,6 +57,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("csv_importer")
 
+import config  # noqa: E402
 from config import OUTPUT_BASE  # noqa: E402
 from enrichment_state import (  # noqa: E402
     CORE_ENRICHMENT_VERSION,
@@ -66,6 +67,7 @@ from enrichment_state import (  # noqa: E402
 from utils import company_slug  # noqa: E402
 from job_career_band import VALID_CAREER_BANDS  # noqa: E402
 from job_summary import extractive_job_summary  # noqa: E402
+from role_card import fold_into_role_cards  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
 from source_snapshot import finalize_source_snapshot, ingest_jobs, upsert_rows  # noqa: E402
 
@@ -1109,6 +1111,8 @@ def _upsert_jobs(
         row["location_quality"] = normalized_location.location_quality
         row["locations"] = list(normalized_location.locations)
         row["apply_url"]      = _valid_apply_url(job.get("apply_url"))
+        if job.get("open_postings") is not None:
+            row["open_postings"] = int(job["open_postings"])  # role cards only
         if supports_forward_enrichment:
             row["source_content_hash"] = source_content_hash(job)
             if not source_only and carries_enrichment:
@@ -1359,6 +1363,29 @@ def _deactivate_missing_jobs(
     return result
 
 
+def _role_card_schema_ready(sb: Client) -> bool:
+    """jobs.open_postings and public.job_postings both exist (sql/create_job_postings.sql)."""
+    try:
+        sb.table("jobs").select("open_postings").limit(1).execute()
+        sb.table("job_postings").select("posting_id").limit(1).execute()
+    except Exception as e:
+        log.warning("Role card schema probe failed: %s", e)
+        return False
+    return True
+
+
+def _fold_role_cards(company: str, jobs: list[dict]) -> list[dict]:
+    """One row per role card, its postings placed for public.job_postings."""
+    cards = fold_into_role_cards(jobs)
+    for card in cards:
+        for posting in card["_postings"]:
+            place = _normalize_location(posting.get("location_raw"))
+            posting["location_city"] = place.location_city
+            posting["location_country"] = place.location_country
+    log.info("  %s: %d postings folded into %d role cards", company, len(jobs), len(cards))
+    return cards
+
+
 def import_file(
     sb: Client,
     json_path: Path,
@@ -1415,6 +1442,9 @@ def import_file(
             for job in eligible_jobs
         }.values())
         duplicates = len(eligible_jobs) - len(jobs)
+    role_cards = None
+    if jobs and company in config.ROLE_CARD_COMPANIES:
+        jobs = role_cards = _fold_role_cards(company, jobs)
     unclassified = sum(
         1
         for job in jobs
@@ -1482,6 +1512,7 @@ def import_file(
         "date": date_str,
         "batch_date": batch_date,
         "job_ids": {j.get("job_id") for j in jobs if j.get("job_id")},
+        "role_cards": role_cards,
         "jobs": jobs_written,
         "withheld": withheld,
         "unclassified": unclassified,
@@ -1834,6 +1865,15 @@ def main() -> None:
             )
             raise SystemExit(2)
 
+    if config.ROLE_CARD_COMPANIES:
+        log.info("Role cards on for: %s", ", ".join(sorted(config.ROLE_CARD_COMPANIES)))
+        if not args.dry_run and not _role_card_schema_ready(sb):
+            log.error(
+                "Stopping before writes: ROLE_CARD_COMPANIES is set, but jobs.open_postings "
+                "or public.job_postings is missing. Apply scraper/sql/create_job_postings.sql first."
+            )
+            raise SystemExit(2)
+
     _missing_card_cols = _jobs_missing_card_columns()
     if not _missing_card_cols:
         log.info("jobs card columns (job_summary + chips) contract OK")
@@ -1878,6 +1918,7 @@ def main() -> None:
     drift_counter: Counter = Counter()
     unknown_location_counter: Counter[str] = Counter()
     imported_company_job_ids: dict[str, set[str]] = {}
+    imported_role_cards: dict[str, list[dict]] = {}
     imported_company_batch_dates: dict[str, int] = {}
     total_jobs = total_withheld = total_unclassified = total_duplicates = 0
     total_drift = total_unknown_location_rows = 0
@@ -1930,6 +1971,8 @@ def main() -> None:
         if result.get("company") and result.get("jobs"):
             company = result["company"]
             imported_company_job_ids.setdefault(company, set()).update(result.get("job_ids", set()))
+            if result.get("role_cards") is not None:
+                imported_role_cards.setdefault(company, []).extend(result["role_cards"])
             if result.get("batch_date"):
                 imported_company_batch_dates[company] = result["batch_date"]
 
@@ -1973,6 +2016,7 @@ def main() -> None:
         eligible_job_ids=imported_company_job_ids,
         company_scope=args.company,
         failed_imports=failed_imports,
+        role_cards=imported_role_cards,
     )
     log.info(
         "Trusted lifecycle: complete=%s partial=%s failed=%s age_delist=%s",
