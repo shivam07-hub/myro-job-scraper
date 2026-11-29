@@ -45,15 +45,18 @@ def _doc(seq: int) -> dict:
 class _Session:
     """Serves listing pages by number; `fail` maps a page to an exception or status."""
 
-    def __init__(self, pages: list[list[dict]], fail: dict[int, object] | None = None):
+    def __init__(self, pages: list[list[dict]], fail: dict[int, object] | None = None, detail_status: int = 200):
         self.pages = pages
         self.fail = fail or {}
+        self.detail_status = detail_status
         self.headers: dict = {}
         self.detail_calls = 0
 
     def get(self, url, params=None, **_):
         if url.endswith("/candidate/candidatejobdetail"):
             self.detail_calls += 1
+            if self.detail_status != 200:
+                return _Response({}, status=self.detail_status)
             desc = "<p>" + "Serve customers at the branch counter. " * 5 + "</p>"
             return _Response({"jobVO": {"jobDesc": desc}})
         return _Response({})
@@ -73,8 +76,8 @@ class _Session:
 def session(monkeypatch):
     holder: dict = {}
 
-    def install(pages, fail=None):
-        holder["session"] = _Session(pages, fail)
+    def install(pages, fail=None, detail_status=200):
+        holder["session"] = _Session(pages, fail, detail_status)
         monkeypatch.setattr(rh.requests, "Session", lambda: holder["session"])
         return holder["session"]
 
@@ -111,6 +114,67 @@ def test_client_error_on_a_later_page_still_ends_the_list(session):
     result = _scrape()
     assert result.reason == ScrapeReason.SUCCESS
     assert [j["job_id"] for j in result.jobs] == ["1", "2"]
+
+
+def _cache(tmp_path, monkeypatch, rows):
+    folder = tmp_path / "Axis_Bank" / "Outputs" / "2026_11_29"
+    folder.mkdir(parents=True)
+    (folder / "jobs.json").write_text(json.dumps(rows))
+    (folder / "jobs.complete").write_text("{}")
+    monkeypatch.setattr("config.DESCRIPTION_REUSE", True)
+    monkeypatch.setattr("config.OUTPUT_BASE", str(tmp_path))
+    # Keep every cached posting out of its rolling-refresh slot.
+    monkeypatch.setattr("providers._description_reuse._due", lambda *a: False)
+
+
+def test_known_postings_reuse_their_description_without_a_detail_call(session, tmp_path, monkeypatch):
+    s = session([[_doc(1), _doc(2)], [_doc(3)]])
+    full = _scrape().jobs
+    calls_for_full_read = s.detail_calls
+    rows = [
+        {"job_id": j["job_id"], "job_title": j["title"], "location_raw": j["location_city"],
+         "job_description": j["raw_jd_text"], "source_platform": "RippleHire"}
+        for j in full
+    ]
+    _cache(tmp_path, monkeypatch, rows)
+    s = session([[_doc(1), _doc(2)], [_doc(3)]])
+    reused = _scrape().jobs
+    assert calls_for_full_read == 3 and s.detail_calls == 0
+    assert {j["description_source"] for j in reused} == {"cached"}
+    strip = lambda j: {k: v for k, v in j.items() if k != "description_source"}
+    assert [strip(j) for j in reused] == [strip(j) for j in full]
+
+
+def test_new_postings_of_a_shared_role_need_one_detail_call(session, tmp_path, monkeypatch):
+    s = session([[_doc(1)]])
+    text = _scrape().jobs[0]["raw_jd_text"]
+    rows = [
+        {"job_id": f"old-{i}", "job_title": "Branch:Teller", "location_raw": "Ranchi",
+         "job_description": text, "source_platform": "RippleHire"}
+        for i in range(5)
+    ]
+    _cache(tmp_path, monkeypatch, rows)
+    s = session([[_doc(10), _doc(11)], [_doc(12), _doc(13)]])
+    jobs = _scrape().jobs
+    assert s.detail_calls == 1
+    assert [j["description_source"] for j in jobs] == ["fetched", "shared", "shared", "shared"]
+    assert all(j["raw_jd_text"] == text for j in jobs)
+
+
+def test_a_failed_detail_read_keeps_the_cached_description(session, tmp_path, monkeypatch):
+    s = session([[_doc(1)]])
+    text = _scrape().jobs[0]["raw_jd_text"]
+    _cache(tmp_path, monkeypatch, [
+        {"job_id": "1", "job_title": "Branch:Teller", "location_raw": "Patratu",
+         "job_description": text, "source_platform": "RippleHire"},
+    ])
+    monkeypatch.setattr("providers._description_reuse._due", lambda *a: True)  # refresh slot
+    session([[_doc(1), _doc(2)]], detail_status=503)
+    jobs = {j["job_id"]: j for j in _scrape().jobs}
+    assert (jobs["1"]["raw_jd_text"], jobs["1"]["description_source"]) == (text, "cached")
+    # Unknown posting: marked so the next run reads it again instead of
+    # trusting "no description" for a week.
+    assert (jobs["2"]["raw_jd_text"], jobs["2"]["description_source"]) == ("", "fetch_failed")
 
 
 def test_first_page_failure_is_blocked_not_partial(session):

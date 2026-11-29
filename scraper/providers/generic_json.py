@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from config import REQUEST_TIMEOUT
+from providers._description_reuse import CACHED, FETCH_FAILED, FETCHED, DescriptionReuse
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, ScrapeReason
 from utils import is_india, job_hash, strip_html
 
@@ -139,6 +140,9 @@ def _oracle_total_count(data: dict) -> int:
 # posting-date windows that each fit under it; inclusive day bounds partition
 # the postings exactly (verified 2026-10-27: 8 + 760 = 768, 943 + 10,919 = 11,862).
 ORACLE_OFFSET_CEILING = 10_000
+# Bump when Oracle description parsing changes, so cached text from the old
+# parser is read again instead of reused (providers/_description_reuse.py).
+ORACLE_DESCRIPTION_PARSER = "oracle/1"
 _ORACLE_EARLIEST = date(2000, 1, 1)
 # A read fails closed on any lost page, so one slow page (Oracle can exceed
 # the 30s timeout) gets a few tries before it voids the run.
@@ -172,7 +176,9 @@ def _oracle_count(url: str, headers: dict) -> int | None:
         return None
 
 
-def _scrape_oracle_windows(portal: Portal, headers: dict, total: int) -> list[dict]:
+def _scrape_oracle_windows(
+    portal: Portal, headers: dict, total: int, reuse: DescriptionReuse,
+) -> list[dict]:
     """Read every posting through date windows under the offset ceiling.
 
     A single day still over the ceiling cannot be split further, so the read
@@ -208,13 +214,14 @@ def _scrape_oracle_windows(portal: Portal, headers: dict, total: int) -> list[di
             data = r.json()
             if not _extract_oracle_nested(data):
                 break
-            for job in _parse_json_response(data, portal, url, max_jobs=None, headers=headers):
+            for job in _parse_json_response(data, portal, url, max_jobs=None, headers=headers, reuse=reuse):
                 jid = job.get('job_id') or job_hash(job.get('title', ''), job.get('job_url', ''))
                 if jid in seen_ids:
                     continue
                 seen_ids.add(jid)
                 jobs.append(job)
     _log.info(f"    Oracle: {total} postings exceed the {ORACLE_OFFSET_CEILING} offset ceiling; read {read} date windows")
+    reuse.log_summary(portal['company'])
     return jobs
 
 
@@ -225,6 +232,12 @@ def _scrape_oracle_nested(portal: Portal, headers: dict, max_jobs: int | None = 
     total = None
     jobs: list[dict] = []
     seen_ids = set()
+    reuse = DescriptionReuse.load(
+        portal['company'],
+        parser=ORACLE_DESCRIPTION_PARSER,
+        platform='Oracle',
+        legacy_parser=ORACLE_DESCRIPTION_PARSER,  # unchanged since the 2026-09-15 import
+    )
 
     while True:
         page_url = _oracle_page_url(base_url, limit=page_limit, offset=offset)
@@ -249,7 +262,7 @@ def _scrape_oracle_nested(portal: Portal, headers: dict, max_jobs: int | None = 
 
         total = total or _oracle_total_count(data)
         if not max_jobs and total > ORACLE_OFFSET_CEILING:
-            return _scrape_oracle_windows(portal, headers, total)
+            return _scrape_oracle_windows(portal, headers, total, reuse)
 
         if not _extract_oracle_nested(data):
             # TotalJobsCount can drift during a read (Oracle's own site: 319 reported,
@@ -259,7 +272,7 @@ def _scrape_oracle_nested(portal: Portal, headers: dict, max_jobs: int | None = 
                 raise PartialSnapshot(jobs, f"offset {offset} empty, {total} postings reported")
             break
 
-        page_jobs = _parse_json_response(data, portal, page_url, max_jobs=None, headers=headers)
+        page_jobs = _parse_json_response(data, portal, page_url, max_jobs=None, headers=headers, reuse=reuse)
         for job in page_jobs:
             jid = job.get('job_id') or job_hash(job.get('title', ''), job.get('job_url', ''))
             if jid in seen_ids:
@@ -273,6 +286,7 @@ def _scrape_oracle_nested(portal: Portal, headers: dict, max_jobs: int | None = 
         if total and offset >= total:
             break
 
+    reuse.log_summary(portal['company'])
     return jobs
 
 
@@ -333,8 +347,11 @@ def _fetch_oracle_html_jd(host: str, site_num: str, jid: str) -> str:
         return ""
 
 
-def _fetch_oracle_detail_jd(host: str, site_num: str, jid: str, headers: dict) -> str:
-    """Read the full public Oracle HCM requisition payload, not its list teaser."""
+def _fetch_oracle_detail_jd(host: str, site_num: str, jid: str, headers: dict) -> str | None:
+    """Read the full public Oracle HCM requisition payload, not its list teaser.
+
+    None means the read failed; "" means the requisition has no description.
+    """
     finder = f'ById;siteNumber={site_num},Id="{jid}"'
     query = urlencode({"expand": "all", "onlyData": "true", "finder": finder})
     url = (
@@ -343,11 +360,11 @@ def _fetch_oracle_detail_jd(host: str, site_num: str, jid: str, headers: dict) -
     )
     r = _fetch_response(url, headers)
     if r is None or not _is_json_response(r):
-        return ""
+        return None
     try:
         data = r.json()
     except Exception:
-        return ""
+        return None
 
     # Oracle tenants return the requisition at the root today; retain the
     # collection form for older CandidateExperience deployments.
@@ -367,6 +384,48 @@ def _fetch_oracle_detail_jd(host: str, site_num: str, jid: str, headers: dict) -
         if value and value not in parts:
             parts.append(value)
     return "\n\n".join(parts)
+
+
+def _oracle_description(
+    mapped: dict,
+    host: str,
+    site_num: str,
+    headers: dict,
+    reuse: DescriptionReuse | None,
+) -> tuple[str, str]:
+    """The posting's description and where it came from.
+
+    The listing carries a teaser at most; the full text costs a detail call
+    and, when that is empty, a page fetch. A reusable description from the
+    last complete run replaces both (providers/_description_reuse.py).
+    """
+    jd = mapped['_jd']
+    jid = mapped['_jid']
+    if len(jd) >= _DETAIL_JD_MIN_CHARS or not site_num or not jid:
+        return jd, FETCHED
+    hit = reuse.lookup(jid, mapped['_title'], mapped['_loc']) if reuse else None
+    if hit is not None:
+        cached, source = hit
+        if len(cached) > len(jd):
+            return cached, source
+        return jd, (FETCHED if jd else source)
+    detail_jd = _fetch_oracle_detail_jd(host, site_num, jid, headers)
+    if detail_jd and len(detail_jd) > len(jd):
+        jd = detail_jd
+    if not jd:
+        jd = _fetch_oracle_html_jd(host, site_num, jid)
+    if detail_jd is None and len(jd) < _DETAIL_JD_MIN_CHARS:
+        # A failed read says nothing about the page: keep what we knew.
+        if not reuse:
+            return jd, FETCH_FAILED
+        reuse.failed()
+        known = reuse.known(jid, mapped['_title'], mapped['_loc'])
+        if known and len(known) > len(jd):
+            return known, CACHED
+        return jd, FETCH_FAILED
+    if reuse:
+        reuse.fetched(jid, mapped['_title'], jd)
+    return jd, FETCHED
 
 
 def _extract_oracle_nested(data: dict) -> list[dict]:
@@ -402,6 +461,7 @@ def _parse_json_response(
     source_url: str,
     max_jobs: int | None = None,
     headers: dict | None = None,
+    reuse: DescriptionReuse | None = None,
 ) -> list[dict]:
     """Walk common JSON structures to extract job listings.
     Checks generic_registry.json first — skips discovery for known companies.
@@ -426,18 +486,7 @@ def _parse_json_response(
             india_only = portal.get('india_only', True)
             if india_only and not is_india(mapped['_loc']):
                 continue
-            jd = mapped['_jd']
-            if len(jd) < _DETAIL_JD_MIN_CHARS and site_num and mapped['_jid']:
-                detail_jd = _fetch_oracle_detail_jd(
-                    host,
-                    site_num,
-                    mapped['_jid'],
-                    headers or _HEADERS,
-                )
-                if len(detail_jd) > len(jd):
-                    jd = detail_jd
-            if not jd and site_num and mapped['_jid']:
-                jd = _fetch_oracle_html_jd(host, site_num, mapped['_jid'])
+            jd, source = _oracle_description(mapped, host, site_num, headers or _HEADERS, reuse)
             jobs.append({
                 'job_id':          mapped['_jid'],
                 'title':           mapped['_title'],
@@ -449,6 +498,8 @@ def _parse_json_response(
                 'date_posted':     mapped['_date'],
                 'source_platform': 'Oracle',
                 'industry':        portal.get('industry', ''),
+                'description_source': source,
+                'description_parser': ORACLE_DESCRIPTION_PARSER,
             })
             if max_jobs and len(jobs) >= max_jobs:
                 break

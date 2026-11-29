@@ -221,6 +221,10 @@ OUTPUT_BASE = os.getenv(
 )
 
 # ── Scraper tuning ────────────────────────────────────────────────────────────
+# Reuse descriptions from the last complete run instead of re-reading every
+# posting's detail page (providers/_description_reuse.py). DESCRIPTION_REUSE=0
+# reads every description, as before.
+DESCRIPTION_REUSE      = os.getenv("DESCRIPTION_REUSE", "1").strip().lower() not in {"0", "false", "no", "off"}
 ENRICH_WORKERS         = int(os.getenv("ENRICH_WORKERS",         "4"))
 WORKDAY_PAGE_SIZE      = int(os.getenv("WORKDAY_PAGE_SIZE",      "20"))
 REQUEST_TIMEOUT        = int(os.getenv("REQUEST_TIMEOUT",        "30"))
