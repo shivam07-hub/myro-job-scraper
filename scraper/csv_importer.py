@@ -68,6 +68,7 @@ from job_career_band import VALID_CAREER_BANDS  # noqa: E402
 from job_summary import extractive_job_summary  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
 from source_snapshot import finalize_source_snapshot, ingest_jobs, upsert_rows  # noqa: E402
+from trusted_job_lifecycle import AGE_STALE_DAYS  # noqa: E402
 
 _VALID_SENIORITY_LEVELS = frozenset({
     "intern", "entry", "mid", "senior", "lead", "executive",
@@ -2071,6 +2072,15 @@ def main() -> None:
             ", ".join(failed_imports),
         )
 
+    age_close_failed = bool((lifecycle_summary.get("age_delist") or {}).get("failed"))
+    if age_close_failed:
+        log.error(
+            "The %s-day age close failed, so listings unseen that long stay "
+            "visible until the next full publish closes them: %s",
+            AGE_STALE_DAYS,
+            lifecycle_summary["age_delist"].get("error"),
+        )
+
     if status == "blocked" or blocked_deactivation:
         raise SystemExit(2)
 
@@ -2083,7 +2093,7 @@ def main() -> None:
             _notify_scrape_landed(run_id)
 
     # Last, so the companies that did land still reach Stage A.
-    if failed_imports:
+    if failed_imports or age_close_failed:
         raise SystemExit(1)
 
 
