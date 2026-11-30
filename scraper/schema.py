@@ -118,6 +118,10 @@ CANONICAL_FIELDS: list[str] = [
     "candidate_profile_hash",
     "candidate_profile_model",
     "job_content_hash",        # scraper-owned change signal for True_Yodha job embeddings; not the vector
+    # Role cards + read-once descriptions — JSON-output only, not `jobs` columns.
+    "role_card_key",           # role_card.py: same description text within a company = one card
+    "description_source",      # fetched | cached | shared ('' for providers without reuse)
+    "description_parser",      # provider parser version that produced the description
     # Structured facts surfaced as card chips (kept OUT of the JD blob).
     "date_posted",             # original posting date string from the ATS
     "seniority_level",         # canonical ladder from source metadata, title, and JD

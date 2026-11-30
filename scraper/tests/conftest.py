@@ -22,6 +22,13 @@ def _keep_reports_out_of_real_logs(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_description_cache_from_real_runs(monkeypatch):
+    # Providers reuse descriptions from the last complete run folder; tests
+    # must not depend on whatever run folders exist on this machine.
+    monkeypatch.setattr("config.DESCRIPTION_REUSE", False)
+
+
+@pytest.fixture(autouse=True)
 def _network_is_up(monkeypatch):
     # main.run checks DNS before each company; tests must not touch the network.
     monkeypatch.setattr("network_guard.network_available", lambda *a, **k: True)
