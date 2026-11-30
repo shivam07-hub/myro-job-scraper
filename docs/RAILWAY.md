@@ -1,7 +1,8 @@
-# Railway: daily source poll
+# Railway: weekly source poll
 
-Decided 2026-10-03 (CLAUDE.md, PENDING WORK → 00a). Railway runs the daily
-scrape → resolve → publish at **01:00 IST**. The laptop only runs inference
+Decided 2026-10-03 (CLAUDE.md, PENDING WORK → 00a). Railway runs the
+scrape → resolve → publish **once a week, Monday 01:00 IST** (weekly since
+2026-12-01; it ran daily before that). The laptop only runs inference
 (embeddings and enrichment) through its hourly launchd agent. Publication no
 longer depends on the Mac being awake.
 
@@ -11,7 +12,7 @@ longer depends on the Mac being awake.
 |---|---|
 | `Dockerfile` | Python 3.13 image with `scraper/requirements.txt` (Scrapling fetcher included). Outputs and logs are symlinked onto the volume at `/data`. |
 | `.dockerignore` | Keeps every `.env` file, the 2.4 GB `All_CSV_Outputs/`, and `logs/` out of the image. |
-| `railway.json` | Dockerfile build; cron `30 19 * * *` (19:30 UTC = 01:00 IST); no restarts. A cron job runs once and exits. |
+| `railway.json` | Dockerfile build; cron `30 19 * * 0` (Sunday 19:30 UTC = Monday 01:00 IST); no restarts. A cron job runs once and exits. |
 | `scraper/railway_poll.sh` | Checks the volume and the required secrets, then runs `daily_poll.py --scope india`. |
 
 ## Owner steps (secrets and login stay with you)
