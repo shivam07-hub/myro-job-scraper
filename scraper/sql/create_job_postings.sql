@@ -73,6 +73,13 @@ CREATE INDEX IF NOT EXISTS idx_job_postings_open_card
   ON public.job_postings (card_job_id, location_city)
   WHERE closed_at IS NULL;
 
+-- Every posting of a card, open or closed. Deleting a jobs row (True_Yodha's
+-- closed-listing unload) cascades here, and the partial index above cannot
+-- find closed postings, so without this each deleted job would scan the
+-- whole table. Added 2026-11-30 while the table was still empty.
+CREATE INDEX IF NOT EXISTS idx_job_postings_card
+  ON public.job_postings (card_job_id);
+
 -- first_seen records discovery: written on INSERT, never moved by a re-sighting.
 CREATE OR REPLACE FUNCTION public.job_postings_keep_first_seen()
 RETURNS TRIGGER
