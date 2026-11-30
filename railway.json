@@ -5,7 +5,7 @@
     "dockerfilePath": "Dockerfile"
   },
   "deploy": {
-    "cronSchedule": "30 19 * * *",
+    "cronSchedule": "30 19 * * 0",
     "restartPolicyType": "NEVER"
   }
 }
