@@ -24,6 +24,7 @@ from config import OUTPUT_BASE
 from job_career_band import normalize_job_career_band
 from job_seniority import normalize_job_seniority
 from job_summary import extractive_job_summary
+from role_card import role_card_key
 from schema import CANONICAL_FIELDS, MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE
 
 # SCHEMA kept as alias for backward-compat imports (e.g. main.py: from writer import SCHEMA)
@@ -168,6 +169,9 @@ def to_canonical(raw: dict, company_name: str) -> dict:
         "candidate_profile_hash":    raw.get('candidate_profile_hash') or '',
         "candidate_profile_model":   raw.get('candidate_profile_model') or '',
         "job_content_hash":          raw.get('job_content_hash') or '',
+        "role_card_key":             role_card_key(job_title, job_description, location),
+        "description_source":        raw.get('description_source') or '',
+        "description_parser":        raw.get('description_parser') or '',
         # Structured source facts. Seniority is normalized deterministically from
         # provider metadata, title, and JD during the forward scrape; no LLM pass.
         "date_posted":            raw.get('date_posted') or raw.get('date_posted_raw') or '',
@@ -178,7 +182,11 @@ def to_canonical(raw: dict, company_name: str) -> dict:
         "batch_date":       raw.get('batch_date') or _today(),
     }
     row["job_content_hash"] = row.get("job_content_hash") or job_content_hash(row)
-    return {field: row.get(field, '') for field in CANONICAL_FIELDS}
+    canonical = {field: row.get(field, '') for field in CANONICAL_FIELDS}
+    # Not a jobs column: it tells the lifecycle this run proves nothing closed.
+    if raw.get('listing_truncated'):
+        canonical['listing_truncated'] = True
+    return canonical
 
 
 def save_jobs(

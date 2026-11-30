@@ -76,12 +76,17 @@ class _Db:
         return _Query(self, name)
 
     def rpc(self, name: str, params: dict):
-        assert name == "resolve_company_entity"
-        company_id = f"{params['p_company_name'].lower()}-id"
+        if name == "ingest_job_observations":
+            # Insert or rewrite each row; the RPC answers with counts.
+            self.upsert("jobs", params["p_rows"])
+            data = {}
+        else:
+            assert name == "resolve_company_entity"
+            data = f"{params['p_company_name'].lower()}-id"
         return type(
             "Rpc",
             (),
-            {"execute": lambda _self: type("Response", (), {"data": company_id})()},
+            {"execute": lambda _self: type("Response", (), {"data": data})()},
         )()
 
     def upsert(self, table: str, rows) -> list[dict]:

@@ -221,6 +221,17 @@ OUTPUT_BASE = os.getenv(
 )
 
 # ── Scraper tuning ────────────────────────────────────────────────────────────
+# Companies published as role cards: one `jobs` row per role, every posting in
+# public.job_postings (role_card.py, sql/create_job_postings.sql). Comma-separated
+# company names exactly as in KNOWN_PORTALS.md. Empty = every company publishes
+# one row per posting, as before.
+ROLE_CARD_COMPANIES    = frozenset(
+    name.strip() for name in os.getenv("ROLE_CARD_COMPANIES", "").split(",") if name.strip()
+)
+# Reuse descriptions from the last complete run instead of re-reading every
+# posting's detail page (providers/_description_reuse.py). DESCRIPTION_REUSE=0
+# reads every description, as before.
+DESCRIPTION_REUSE      = os.getenv("DESCRIPTION_REUSE", "1").strip().lower() not in {"0", "false", "no", "off"}
 ENRICH_WORKERS         = int(os.getenv("ENRICH_WORKERS",         "4"))
 WORKDAY_PAGE_SIZE      = int(os.getenv("WORKDAY_PAGE_SIZE",      "20"))
 REQUEST_TIMEOUT        = int(os.getenv("REQUEST_TIMEOUT",        "30"))

@@ -18,12 +18,16 @@ from urllib.parse import urlencode
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers.base import ProviderResult, ScrapeReason
+from providers._description_reuse import CACHED, FETCH_FAILED, FETCHED, DescriptionReuse
+from providers.base import PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from schema import Portal
 from utils import is_india, strip_html
 
 _log = logging.getLogger("mirror")
 _PAGE_SIZE = 50
+# Bump when description parsing changes, so cached text from the old parser
+# is read again instead of reused (providers/_description_reuse.py).
+DESCRIPTION_PARSER = "ripplehire/1"
 _NON_INDIA_LOCATION_RE = re.compile(
     r"\b(united states|usa|canada|singapore|malaysia|australia|germany|france|uk|united kingdom)\b",
     re.IGNORECASE,
@@ -87,6 +91,12 @@ def _scrape_ripplehire(portal: Portal, max_jobs: int | None = None) -> list[dict
     search_url = f"{base}/candidate/candidatejobsearch"
     jobs: list[dict] = []
     page = 0
+    reuse = DescriptionReuse.load(
+        company,
+        parser=DESCRIPTION_PARSER,
+        platform="RippleHire",
+        legacy_parser=DESCRIPTION_PARSER,  # unchanged since the 2026-09-15 import
+    )
 
     while True:
         params_obj = {
@@ -108,6 +118,10 @@ def _scrape_ripplehire(portal: Portal, max_jobs: int | None = None) -> list[dict
             payload = r.json()
         except Exception as e:
             _log.error(f"    [ERROR] RippleHire {company} page={page}: {e}")
+            # A lost later page is not the end of the board: returning the
+            # prefix as complete would close every posting past it.
+            if page > 0 and is_transport_failure(e):
+                raise PartialSnapshot(jobs, f"page {page} failed: {e}") from e
             return jobs or None
 
         docs = _extract_listing_docs(payload)
@@ -115,17 +129,14 @@ def _scrape_ripplehire(portal: Portal, max_jobs: int | None = None) -> list[dict
             break
 
         for doc in docs:
-            detail_payload = _fetch_detail_payload(sess, base, token, doc)
-            if detail_payload:
-                doc = _merge_detail_payload(doc, detail_payload)
-
-            job = _doc_to_job(doc, portal, base, search_url)
+            job = _job_with_description(sess, base, token, doc, portal, search_url, reuse)
             if not job:
                 continue
             jobs.append(job)
 
             if max_jobs and len(jobs) >= max_jobs:
                 _log.info(f"    {company}: {len(jobs)} India jobs via RippleHire [cap]")
+                reuse.log_summary(company)
                 return jobs
 
         if len(docs) < _PAGE_SIZE:
@@ -133,7 +144,50 @@ def _scrape_ripplehire(portal: Portal, max_jobs: int | None = None) -> list[dict
         page += 1
 
     _log.info(f"    {company}: {len(jobs)} India jobs via RippleHire")
+    reuse.log_summary(company)
     return jobs
+
+
+def _job_with_description(
+    sess: requests.Session,
+    base: str,
+    token: str,
+    doc: dict,
+    portal: Portal,
+    search_url: str,
+    reuse: DescriptionReuse,
+) -> dict | None:
+    """Map one listing doc, reading its detail page only when nothing reusable is known.
+
+    The detail page adds only the description: title and place come from the
+    listing, so a reused posting is otherwise the same row a fetch would give.
+    """
+    listed = _doc_to_job(doc, portal, base, search_url)
+    hit = reuse.lookup(listed["job_id"], listed["title"], listed["location_city"]) if listed else None
+    if hit is not None:
+        description, source = hit
+        job = {**listed, "raw_jd_text": description}
+    else:
+        detail_payload = _fetch_detail_payload(sess, base, token, doc)
+        if detail_payload:
+            doc = _merge_detail_payload(doc, detail_payload)
+        job = _doc_to_job(doc, portal, base, search_url)
+        if not job:
+            return None
+        if detail_payload:
+            reuse.fetched(job["job_id"], job["title"], job["raw_jd_text"])
+            source = FETCHED
+        else:
+            # A failed read says nothing about the page: keep what we knew.
+            reuse.failed()
+            known = reuse.known(job["job_id"], job["title"], job["location_city"])
+            if known:
+                job["raw_jd_text"], source = known, CACHED
+            else:
+                source = FETCH_FAILED
+    job["description_source"] = source
+    job["description_parser"] = DESCRIPTION_PARSER
+    return job
 
 
 def _extract_listing_docs(payload: dict) -> list[dict]:
