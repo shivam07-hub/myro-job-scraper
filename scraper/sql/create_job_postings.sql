@@ -22,10 +22,31 @@
 -- while its card is live.
 --
 -- Run in the Supabase SQL editor. Idempotent.
+--
+-- The CHECK on jobs.open_postings is added NOT VALID and validated at the
+-- end. An inline CHECK would scan the whole jobs heap (209 MB, 2026-11-30)
+-- while holding the ACCESS EXCLUSIVE lock that ADD COLUMN takes, blocking
+-- every read of the site for that long. VALIDATE scans under a lock that
+-- blocks neither reads nor writes. Applied to production 2026-11-30.
+
+SET lock_timeout = '5s';
 
 ALTER TABLE public.jobs
-  ADD COLUMN IF NOT EXISTS open_postings INTEGER
-    CHECK (open_postings IS NULL OR open_postings >= 0);
+  ADD COLUMN IF NOT EXISTS open_postings INTEGER;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.jobs'::regclass
+       AND conname = 'jobs_open_postings_check'
+  ) THEN
+    ALTER TABLE public.jobs
+      ADD CONSTRAINT jobs_open_postings_check
+      CHECK (open_postings IS NULL OR open_postings >= 0) NOT VALID;
+  END IF;
+END;
+$$;
 
 COMMENT ON COLUMN public.jobs.open_postings IS
   'Role cards only: open postings behind this card (public.job_postings). NULL for an ordinary single listing.';
@@ -85,3 +106,7 @@ CREATE POLICY "job postings follow their live card"
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.job_postings FROM anon, authenticated;
 GRANT SELECT ON public.job_postings TO anon, authenticated;
+
+-- Scans jobs without blocking reads or writes (SHARE UPDATE EXCLUSIVE).
+RESET lock_timeout;
+ALTER TABLE public.jobs VALIDATE CONSTRAINT jobs_open_postings_check;
