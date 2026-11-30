@@ -124,6 +124,12 @@ def finalize_source_snapshot(
     ``company_scope`` (a ``--company`` canary) skips the 30-day age backstop.
     So do ``failed_imports``: those rows are old only because this run could
     not refresh them, so age proves nothing about the listing.
+
+    A failed age delist is recorded as ``{"failed": True, "error": ...}``,
+    not raised. Every company has published by then, and the analytics
+    refresh and Stage A hand-off after it belong to the whole run
+    (2026-11-27..29: an 8s timeout here skipped both). The next full-scope
+    publish closes the same rows, since the cutoff only moves forward.
     """
     summary: dict[str, Any] = sync_import_run(
         sb,
@@ -142,7 +148,13 @@ def finalize_source_snapshot(
     elif failed_imports:
         summary["age_delist"] = {"skipped": True, "reason": "failed_imports"}
     else:
-        stale = delist_stale_jobs(sb, dry_run=dry_run)
+        try:
+            stale = delist_stale_jobs(sb, dry_run=dry_run)
+        except Exception as exc:  # noqa: BLE001 — recorded, the caller fails the run last
+            error = f"{type(exc).__name__}: {exc}"[:500]
+            log.error("Age delist (%sd) failed; nothing after it is skipped: %s", AGE_STALE_DAYS, error)
+            summary["age_delist"] = {"failed": True, "error": error}
+            return summary
         summary["age_delist"] = stale
         log.info(
             "Age delist (%sd): cutoff=%s candidates=%s changed=%s",

@@ -117,6 +117,29 @@ def test_a_company_crash_leaves_the_rest_of_the_run_intact(publish, monkeypatch)
     assert len(publish["landed"]) == 1
 
 
+def test_a_failed_age_close_still_reaches_stage_a(publish, monkeypatch):
+    """Every company landed; only the 30-day age close failed. The run
+    still refreshes analytics and hands off to Stage A, then exits 1 so the
+    poll reports the failure. Tomorrow's publish closes the same rows."""
+    refreshed = []
+    monkeypatch.setattr(csv_importer, "_refresh_analytics_snapshot", lambda: refreshed.append(1))
+    monkeypatch.setattr(
+        csv_importer,
+        "finalize_source_snapshot",
+        lambda _sb, **kwargs: {
+            "complete": 3, "partial": 0, "failed": 0,
+            "age_delist": {"failed": True, "error": "APIError: statement timeout"},
+        },
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        csv_importer.main()
+
+    assert excinfo.value.code == 1
+    assert refreshed == [1]
+    assert len(publish["landed"]) == 1
+
+
 def test_an_unreadable_company_file_counts_as_a_failed_import(publish, monkeypatch):
     real_import = csv_importer.import_file
 

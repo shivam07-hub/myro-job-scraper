@@ -276,6 +276,42 @@ def test_finalize_full_scope_runs_age_delist(monkeypatch) -> None:
     assert summary["age_delist"].get("skipped") is not True
 
 
+def test_finalize_records_a_failed_age_delist_instead_of_raising(monkeypatch) -> None:
+    """2026-11-27..29: the age close timed out after every company had
+    published. Raising there skipped the analytics refresh and the Stage A
+    hand-off, which belong to the whole run, not to the age close."""
+    sb = PostgrestSb()
+    monkeypatch.setattr(
+        "source_snapshot.sync_import_run",
+        lambda *args, **kwargs: {"complete": 254, "partial": 9, "failed": 0},
+    )
+
+    def timed_out(*args, **kwargs):
+        raise APIError({
+            "message": "canceling statement due to statement timeout",
+            "code": "57014",
+            "hint": None,
+            "details": None,
+        })
+
+    monkeypatch.setattr("source_snapshot.delist_stale_jobs", timed_out)
+
+    summary = finalize_source_snapshot(
+        sb,
+        feed_run_id="run-1",
+        json_files=[],
+        skill_id_map={},
+        eligible_companies={"Stripe"},
+        quality_status="ok",
+        dry_run=False,
+        company_scope=None,
+    )
+
+    assert summary["complete"] == 254
+    assert summary["age_delist"]["failed"] is True
+    assert "statement timeout" in summary["age_delist"]["error"]
+
+
 def test_finalize_dry_run_does_not_delete(monkeypatch) -> None:
     sb = PostgrestSb()
     monkeypatch.setattr(
