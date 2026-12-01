@@ -122,6 +122,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 ## SMARTRECRUITERS COMPANIES
 *API pattern: `GET https://api.smartrecruiters.com/v1/companies/{company_id}/postings?country=in&limit=100&offset=0`*
 *Country param: `in` = India. Also try `?q=&location=India`*
+*Paged by `offset` until `totalFound` (limit 100 per page). A posting is India when its `location.country` is `in`; city text is only the fallback (2026-12-01: city-text checks dropped Surat, Ludhiana and similar).*
 
 | Company | Careers URL | SmartRecruiters ID | India Jobs | Status |
 |---------|-------------|-------------------|-----------|--------|
@@ -151,6 +152,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Arista Networks | https://careers.smartrecruiters.com/aristanetworks | aristanetworks | 8 | ✅ DISCOVERED 2026-06-13 via college Phase 0 → resolve_ats; SR API `country=in`, 8 India jobs; board confirmed "Arista Networks" |
 | LinkedIn | https://jobs.smartrecruiters.com/LinkedIn3 | LinkedIn3 | 18 | ✅ HARVESTED 2026-06-13 (board-directory harvest) — SR API `country=in`, 18 India jobs; JD in `jobAd.sections.jobDescription` |
 | H&M | https://careers.smartrecruiters.com/HMGroup | HMGroup | 131 | ✅ RECRACKED 2026-08-13 — direct SmartRecruiters board replaces the now-403 WordPress proxy; `country=in` returns 131 current India jobs with detail JDs |
+| Swiggy | https://careers.swiggy.in | SWIGGY | 154 | ✅ RECRACKED 2026-12-01 — moved from MyNextHire (subscription expired) to SmartRecruiters; ID from the au.smrtr.io links on careers.swiggy.in; 154 with `country=in` |
 
 ---
 
@@ -313,7 +315,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 | Company | Careers URL | Tenant Domain | India Jobs | Status |
 |---------|-------------|--------------|-----------|--------|
-| Swiggy | https://careers.swiggy.com | swiggy.mynexthire.com | 83 | ✅ cracked 2026-04-30 — no auth; Technology(10)+Business(73); full JD in jdDisplay; ats=mynexthire |
+| Swiggy | https://careers.swiggy.com | swiggy.mynexthire.com | 0 | ↪️ moved 2026-12-01 — MyNextHire answers 402 "account subscription for client SWIGGY has expired"; careers.swiggy.in links to SmartRecruiters; use the active SmartRecruiters row |
 
 ---
 
@@ -367,6 +369,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | ANZ Bank | https://careers.anz.com | 7 | ✅ cracked 2026-04-30 — Oracle Taleo TBE; no auth; JD from HTML page fetch; ats=taleo |
 | Wipro | https://careers.wipro.com/services/recruiting/v1/jobs | 9176 | ✅ CRACKED 2026-04-30 — Taleo v1 REST; no auth; `location=india`; paginated 10/page; JD from HTML job page; ats=taleo; taleo_use_location=True |
 | HCL Technologies | https://careers.hcltech.com/services/recruiting/v1/jobs | 42 | ✅ cracked 2026-04-30 — SAP SuccessFactors/Jobs2Web v1 REST; JD URL format is `/job/{urltitle}/{id}-en_US` (plain `/id/` redirects to error page); full JDs now extracted |
+| CMA CGM | https://jobs.cmacgm-group.com/services/recruiting/v1/jobs | 7 | ✅ RECRACKED 2026-12-01 — SAP SuccessFactors v1 REST; the site supports only en_GB, so `taleo_locale=en_GB` (en_US returns 0 jobs and a menu-only job page); `location=india`; JD at `/job/{urltitle}/{id}-en_GB` |
 
 ---
 
@@ -439,7 +442,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Alstom | https://jobsearch.alstom.com | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://jobsearch.alstom.com/search/?createNewAlert=false&q=&locationsearch=india&optionsFacetsDD_country=&optionsFacetsDD_department=&optionsFacetsDD_shifttype=&startrow=N` | `locationsearch=india` | ✅ CRACKED 2026-05-02 — routed to `ats=sap_jobs2web_html`; direct HTML table parse + per-job detail JD extraction; run validated with 196 saved jobs |
 | Monitor Deloitte | https://southasiacareers.deloitte.com/go/Deloitte-India/718244/ | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://southasiacareers.deloitte.com/search/?createNewAlert=false&q=&locationsearch=india&optionsFacetsDD_city=&optionsFacetsDD_customfield2=` | ~1,772 | ✅ CRACKED 2026-05-02 — direct paginated HTML listing (`startrow=N`) + detail `/job/.../{id}` pages with full JD (`data-careersite-propertyid=\"description\"`) and apply URL; routed to `ats=sap_jobs2web_html` |
 | GMR Group | https://careers.gmrgroup.in | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://careers.gmrgroup.in/search/?q=&locationsearch=india&startrow=N` | 7+ | ✅ CRACKED 2026-05-13 — direct Jobs2Web HTML table parse + per-job detail JD extraction; targeted provider probe returned full JDs; routed to `ats=sap_jobs2web_html` |
-| CMA CGM | https://jobs.cmacgm-group.com | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://jobs.cmacgm-group.com/search/jobs?optionsFacetsDD_country=IN&startrow=N&sortColumn=referencedate&sortDirection=desc` | 4 | ✅ CRACKED 2026-05-07 — recovered from Market Data V1; old `country=India` URL is stale and returns global/US false positives; direct Jobs2Web HTML route uses country facet `optionsFacetsDD_country=IN` + per-job detail JDs; routed to `ats=sap_jobs2web_html` |
+| CMA CGM | https://jobs.cmacgm-group.com | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://jobs.cmacgm-group.com/search/jobs?optionsFacetsDD_country=IN&startrow=N&sortColumn=referencedate&sortDirection=desc` | 0 | ↪️ moved 2026-12-01 — the search page no longer renders results in HTML; it loads them from the v1 REST API. Use the active TALEO row |
 | CNHI | https://join.cnh.com | SAP SuccessFactors / JS SPA | `https://join.cnh.com/search/?q=india` | India-filtered search URL | ✅ working — careers.cnh.com + join.cnh.com both live; India filter via q=india; Firecrawl extract; updated 2026-04-28 |
 | Volvo Group | https://www.volvogroup.com/en/careers | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://jobs.volvogroup.com/search/?q=&locationsearch=India&startrow=N` | 27 | ✅ CRACKED 2026-05-07 — recovered from Market Data V1; direct Jobs2Web HTML table parse + per-job detail JD extraction; routed to `ats=sap_jobs2web_html` |
 | Deloitte India | https://apply.deloitte.com/en_US/careersUSI/SearchJobs | Avature SearchJobs HTML (USI mirror) | `GET https://apply.deloitte.com/en_US/careersUSI/SearchJobs/?jobRecordsPerPage=10&jobOffset=N` | India feed (268 listings in latest snapshot) | ✅ CRACKED 2026-05-03 — direct paginated HTML listings + JobDetail pages with JSON-LD JD and apply URL; routed to `ats=deloitte_usi`. 2026-11-02: apply.deloitte.com redirects to usijobs.deloitte.com, so the separate "Deloitte India (BrassRing)" row was one site scraped twice and is removed |
@@ -698,7 +701,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 | Company | Careers URL | ATS | Notes | Status |
 |---------|-------------|-----|-------|--------|
-| Nykaa | https://careers.nykaa.com | Skima Careers (SSR HTML) | Direct HTML listing + `?page=N` pagination + per-job UUID detail page with full JD panel | ✅ CRACKED 2026-05-02 — no auth/cookies required; 11 India jobs observed; routed to `ats=skima_careers` |
+| Nykaa | https://careers.nykaa.com | Skima Careers (SSR HTML) | Direct HTML listing + `?page=N` pagination + per-job UUID detail page with full JD panel | ✅ CRACKED 2026-05-02 — no auth/cookies required; 11 India jobs observed; routed to `ats=skima_careers` 2026-12-01: board loads but says "Currently there are no job postings available" (0 public roles; no Greenhouse/Lever/Ashby/SmartRecruiters/Darwinbox board either); route kept active so roles load when they return |
 
 ---
 

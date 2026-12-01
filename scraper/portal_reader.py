@@ -504,7 +504,6 @@ _SAP_ATS_OVERRIDES: dict[str, str] = {
     "PepsiCo": "pepsico_jobs_api",
     "GMR Group": "sap_jobs2web_html",
     # Legacy Market Data route recovered: direct Jobs2Web HTML, no browser needed.
-    "CMA CGM": "sap_jobs2web_html",
     "Volvo Group": "sap_jobs2web_html",
     "Nestlé": "sap_jobs2web_html",
     "Adidas": "sap_jobs2web_html",
@@ -525,7 +524,6 @@ _SAP_ENDPOINT_OVERRIDES: dict[str, str] = {
     "EY India Experienced": "https://careers.ey.com/ey/search/?createNewAlert=false&q=india&optionsFacetsDD_customfield1=&optionsFacetsDD_country=IN&optionsFacetsDD_city=",
     "PepsiCo": "https://www.pepsicojobs.com/api/jobs?page=1&sortBy=relevance&descending=false&internal=false&country=India",
     "GMR Group": "https://careers.gmrgroup.in/search/?q=&locationsearch=india",
-    "CMA CGM": "https://jobs.cmacgm-group.com/search/jobs?optionsFacetsDD_country=IN&startrow=0&sortColumn=referencedate&sortDirection=desc",
     "Volvo Group": "https://jobs.volvogroup.com/search/?q=&locationsearch=India",
     "Nestlé": "https://jobdetails.nestle.com/search/?q=&locationsearch=india",
     "Adidas": "https://jobs.adidas-group.com/search/?q=&optionsFacetsDD_country=IN",
@@ -765,8 +763,10 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
     "Kearney": "https://kearney.recsolu.com/job_boards/1",
 }
 
-_TALEO_V1: set[str] = {'Standard Chartered Bank', 'Wipro'}
-_TALEO_USE_LOCATION: set[str] = {'Wipro'}  # use location=india instead of keywords=india
+_TALEO_V1: set[str] = {'Standard Chartered Bank', 'Wipro', 'CMA CGM'}
+_TALEO_USE_LOCATION: set[str] = {'Wipro', 'CMA CGM'}  # use location=india instead of keywords=india
+# Site language for the v1 search and job pages, when the site lacks en_US.
+_TALEO_LOCALE: dict[str, str] = {'CMA CGM': 'en_GB'}
 _INDIA_ONLY_OVERRIDES: dict[str, bool] = {
     'Deloitte India': True,
     'ADP': True,
@@ -832,6 +832,8 @@ def _other(rows, india_only: bool = True) -> list[Portal]:
         }
         if company in _TALEO_V1:
             portal['taleo_v1'] = True
+        if company in _TALEO_LOCALE:
+            portal['taleo_locale'] = _TALEO_LOCALE[company]
         out.append(portal)
     return out
 
@@ -1093,6 +1095,8 @@ def _taleo(rows) -> list[Portal]:
             portal['taleo_v1'] = True
         if company in _TALEO_USE_LOCATION:
             portal['taleo_use_location'] = True
+        if company in _TALEO_LOCALE:
+            portal['taleo_locale'] = _TALEO_LOCALE[company]
         out.append(portal)
     return out
 

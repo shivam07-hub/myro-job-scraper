@@ -140,10 +140,13 @@ def _scrape_taleo_v1(portal: Portal, max_jobs: int | None = None, on_page_comple
     page = 0
 
     use_location = portal.get("taleo_use_location", False)
+    # The site's own language. CMA CGM supports only en_GB: in en_US its search
+    # returns nothing and its job page is the site menu (2026-12-01).
+    locale = portal.get("taleo_locale") or "en_US"
 
     while True:
         body = {
-            "locale": "en_US",
+            "locale": locale,
             "pageNumber": page,
             "sortBy": "",
             "keywords": "" if use_location else ("india" if india_only else ""),
@@ -197,12 +200,15 @@ def _scrape_taleo_v1(portal: Portal, max_jobs: int | None = None, on_page_comple
             raw_jd = ""
             if jid:
                 # Some SAP/Jobs2Web tenants use locale-suffixed paths (/1705-en_US).
-                # Try canonical URL first, then locale variants and keep the one that works.
-                variants = [
-                    apply_url,
-                    f"{base}/job/{urltitle}/{jid}-en_US",
-                    f"{base}/job/{urltitle}/{jid}-en_US/",
-                ]
+                # Try canonical URL first, then the site's locale, then en_US, and
+                # keep the first that works. The site's locale goes before en_US:
+                # an unsupported locale can answer with page chrome, not an error.
+                variants = [apply_url]
+                for loc_code in dict.fromkeys((locale, "en_US")):
+                    variants += [
+                        f"{base}/job/{urltitle}/{jid}-{loc_code}",
+                        f"{base}/job/{urltitle}/{jid}-{loc_code}/",
+                    ]
                 for u in variants:
                     raw_jd = _fetch_jd(session, u)
                     if raw_jd:
