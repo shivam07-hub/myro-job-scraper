@@ -34,7 +34,6 @@ _TABLES = (
     "jobs",
     "job_skills",
     "skills",
-    "job_reports",
     "scrape_diagnostics",
     "job_feed_run_audits",
     "job_versions",
