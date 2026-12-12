@@ -19,7 +19,7 @@ def _result(path, company):
         "company": company,
         "date": "2026_10_21",
         "batch_date": 20261021,
-        "job_ids": {f"{company}-1"},
+        "job_ids": {f"{company}-1": f"{company}-1"},
         "jobs": 1,
         "withheld": 0,
         "unclassified": 0,
