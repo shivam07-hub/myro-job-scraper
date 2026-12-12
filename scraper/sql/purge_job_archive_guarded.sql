@@ -28,9 +28,6 @@ WITH eligible AS (
   AND NOT EXISTS (
     SELECT 1 FROM public.job_feedback_events AS f WHERE f.job_id = j.job_id
   )
-  AND NOT EXISTS (
-    SELECT 1 FROM public.job_reports AS r WHERE r.job_id = j.job_id
-  )
 )
 SELECT count(*) AS purge_eligible_jobs
 FROM eligible;
@@ -51,9 +48,6 @@ FROM eligible;
 --   )
 --   AND NOT EXISTS (
 --     SELECT 1 FROM public.job_feedback_events AS f WHERE f.job_id = j.job_id
---   )
---   AND NOT EXISTS (
---     SELECT 1 FROM public.job_reports AS r WHERE r.job_id = j.job_id
 --   )
 --   ORDER BY j.job_id
 --   LIMIT 5000
