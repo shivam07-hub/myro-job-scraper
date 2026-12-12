@@ -29,6 +29,13 @@ def _no_description_cache_from_real_runs(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_waiting_between_workday_reads(monkeypatch):
+    # Real runs pace detail reads seconds apart; tests must not sleep.
+    monkeypatch.setattr("config.WORKDAY_JD_READ_INTERVAL", 0.0)
+    monkeypatch.setattr("providers.workday._RATE_LIMIT_WAITS", (0.0, 0.0))
+
+
+@pytest.fixture(autouse=True)
 def _network_is_up(monkeypatch):
     # main.run checks DNS before each company; tests must not touch the network.
     monkeypatch.setattr("network_guard.network_available", lambda *a, **k: True)

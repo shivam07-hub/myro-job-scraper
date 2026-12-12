@@ -97,7 +97,7 @@ There are bigger levers. None of them throws away listings:
 - **Re-read anyway when:**
   - The title or location in the listing changed. That signals an edited posting.
   - The cached copy came from an older parser version. Each cache entry records the provider's parser version, so a parser fix cannot leave old-format text in place forever.
-  - It is the listing's turn in a rolling refresh: 1/14 of cached listings per day, so every description is re-checked every 2 weeks.
+  - It is the listing's turn in a rolling refresh: every cached description is re-checked once per 28 days. The slot is counted in days since the cache's run, so a weekly cron still reaches every posting (2026-12-12; the first version assumed a daily run and, weekly, never re-read 12 of 14 postings). Owner chose 28 days over 14 because a weekly run re-reads a quarter, not half, of ~9,000 Axis postings.
   - The cached copy is the "No JD provided" placeholder and is more than 7 days old. Retry weekly, not daily.
 - **One shared helper,** like `_paginate.py`, so the rule is written once. It is adopted first by the providers with a per-listing detail request:
   - Oracle (`generic_json`, Kotak)
@@ -106,7 +106,7 @@ There are bigger levers. None of them throws away listings:
   - Yello (EY India)
   - RippleHire (Axis)
 
-  Workday already has a skip-already-fetched path within a run; it adopts the same cache on touch.
+  Workday adopted the same module on 2026-12-12 (see CLAUDE.md known issues): its detail read also supplies the location, so a reused posting takes its location from the cache and a multi-location listing always reads its own page. A read that did not work carries the posting's last text from the newest of the last 3 complete runs instead of publishing the placeholder.
 - **Unchanged:** a cache hit is not a fetch failure. Partial-snapshot rules, completion markers, and the lifecycle work as today.
 
 ### 4.2 Role key (deterministic, stamped at source write)

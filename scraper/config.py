@@ -242,3 +242,13 @@ WORKDAY_MAX_JOBS       = int(os.getenv("WORKDAY_MAX_JOBS",       "100000"))
 # Default JD-fetch cap for the standard path; the quality-cap path passes an explicit
 # limit == the company cap so JDs are fetched for exactly the selected set.
 WORKDAY_JD_FETCH_LIMIT = int(os.getenv("WORKDAY_JD_FETCH_LIMIT", "500"))
+# Per-posting Workday reads are polite: one at a time, this many seconds apart
+# (shared by every company in the run, since Workday limits per client, not per
+# tenant). A plain 429 is waited out twice, then stops the company's reads;
+# this many refused or failed reads in a row (bot challenges included, which
+# some tenants serve to only some requests) stop them too. The rest are left
+# for the next run.
+WORKDAY_JD_READ_INTERVAL = float(os.getenv("WORKDAY_JD_READ_INTERVAL", "1.0"))
+WORKDAY_JD_MAX_FAILURES  = int(os.getenv("WORKDAY_JD_MAX_FAILURES",  "3"))
+# Complete run folders merged into the description cache (Railway keeps 3).
+WORKDAY_CACHE_LOOKBACK   = int(os.getenv("WORKDAY_CACHE_LOOKBACK",   "3"))

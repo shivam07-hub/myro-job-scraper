@@ -43,6 +43,15 @@ def _title_without_place(title: str, location: str) -> str:
     return _SEPARATORS.sub(" ", text).strip().lower()
 
 
+def title_role_key(job_title, location) -> str:
+    """The role before its description is known: the title minus its own city.
+
+    Reading one posting per role first, and a card for a posting with no
+    description, both mean "same role" by this key.
+    """
+    return _title_without_place(job_title, location)
+
+
 def role_card_key(job_title, job_description, location) -> str:
     description = _normalized(job_description)
     if (
@@ -50,7 +59,7 @@ def role_card_key(job_title, job_description, location) -> str:
         and not is_missing_jd_description(job_description)
     ):
         return "jd:" + hashlib.sha256(description.encode("utf-8")).hexdigest()[:16]
-    return "title:" + _title_without_place(job_title, location)
+    return "title:" + title_role_key(job_title, location)
 
 
 def card_job_id(company: str, key: str) -> str:

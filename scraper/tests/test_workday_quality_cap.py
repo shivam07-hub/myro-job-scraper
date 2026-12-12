@@ -20,9 +20,9 @@ class _FakeResp:
         return {"jobPostingInfo": {"jobDescription": self._jd}}
 
 
-def _jobs(n):
+def _jobs(n, roles=5):
     # each job missing JD and carrying an _ext → eligible for fetch
-    return [{"job_id": f"j{i}", "title": f"Engineer {i}", "_ext": f"/job/{i}",
+    return [{"job_id": f"j{i}", "title": f"Engineer {i % roles}", "_ext": f"/job/{i}",
              "raw_jd_text": ""} for i in range(n)]
 
 
@@ -42,6 +42,14 @@ def test_limit_caps_number_of_fetches(monkeypatch):
     wd._fetch_workday_jds(jobs, _portal(), limit=10)
     assert calls["n"] == 10                          # only 10 fetched
     assert sum(1 for j in jobs if j["raw_jd_text"]) == 10
+
+
+def test_limit_is_never_below_one_read_per_role(monkeypatch):
+    calls = {"n": 0}
+    monkeypatch.setattr(wd.requests, "get",
+                        lambda url, **kw: (calls.__setitem__("n", calls["n"] + 1) or _FakeResp("z" * 400)))
+    wd._fetch_workday_jds(_jobs(50, roles=20), _portal(), limit=10)
+    assert calls["n"] == 20                          # raised to the 20 distinct roles, no further
 
 
 def test_limit_defaults_to_config(monkeypatch):

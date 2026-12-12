@@ -69,7 +69,7 @@ from job_career_band import VALID_CAREER_BANDS  # noqa: E402
 from job_summary import extractive_job_summary  # noqa: E402
 from role_card import fold_into_role_cards  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
-from source_snapshot import finalize_source_snapshot, ingest_jobs, upsert_rows  # noqa: E402
+from source_snapshot import finalize_source_snapshot, hold_known_descriptions, ingest_jobs, upsert_rows  # noqa: E402
 from trusted_job_lifecycle import AGE_STALE_DAYS  # noqa: E402
 
 _VALID_SENIORITY_LEVELS = frozenset({
@@ -1161,6 +1161,12 @@ def _upsert_jobs(
 
     if not rows:
         return 0, 0
+
+    # No description this run (blocked, failed, or none on the page) must not
+    # replace the one Myro already shows: such a row only records the sighting.
+    rows, held = hold_known_descriptions(sb, rows)
+    if held:
+        log.info("jobs ingest: %s rows with no description this run keep the description they already have", held)
 
     # A changed row is rewritten in full, an unchanged one gets only its
     # sighting stamps, a current one is not written (see `ingest_jobs`). A

@@ -24,6 +24,12 @@ def is_missing_jd_description(value: str | None) -> bool:
     return (value or "").strip() == MISSING_JD_NOTE
 
 
+def lacks_description(value: str | None) -> bool:
+    """No usable description: empty, the placeholder, or too short to be one."""
+    text = (value or "").strip()
+    return len(text) < MIN_JOB_DESCRIPTION_LEN or text == MISSING_JD_NOTE
+
+
 class Portal(TypedDict, total=False):
     """
     Typed portal config dict produced by portal_reader.parse_portals().

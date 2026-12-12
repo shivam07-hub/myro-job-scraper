@@ -6,12 +6,15 @@ import json
 import logging
 import re
 import threading
+import time
 import requests
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+import config
 import firecrawl_client as fc
 from config import REQUEST_TIMEOUT, WORKDAY_PAGE_SIZE, WORKDAY_MAX_JOBS, WORKDAY_JD_FETCH_LIMIT
+from providers._description_reuse import CACHED, FETCHED, DescriptionReuse, Posting, Read
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from utils import is_india, job_hash, strip_html, workday_req_id
 from scrape_select import select_for_cap
@@ -27,6 +30,12 @@ _HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
     "Content-Type":    "application/json",
 }
+
+# Bump when Workday description parsing changes, so cached text from the old
+# parser is read again instead of reused (providers/_description_reuse.py).
+WORKDAY_DESCRIPTION_PARSER = "workday_cxs/1"
+# Waits before the 2nd and 3rd try of a posting that answered a plain 429.
+_RATE_LIMIT_WAITS = (5.0, 15.0)
 
 _WORKDAY_BLOCKED = object()  # sentinel: API redirected/errored → try Firecrawl
 _LOCALE_SEGMENT = re.compile(r"^[a-z]{2}(?:-[a-z]{2})?$", re.IGNORECASE)
@@ -292,16 +301,12 @@ def scrape_workday(
     else:
         selected = jobs
 
-    budget = max_jobs if max_jobs else len(selected)
+    # Descriptions are decided for the whole selected set at once, one role at a
+    # time first (providers/_description_reuse.py), then flushed in pages.
+    _fetch_workday_jds(selected, portal, limit=max_jobs or len(selected))
     kept: list[dict] = []
-    fetched = 0
     for ci, i in enumerate(range(0, len(selected), WORKDAY_PAGE_SIZE)):
         chunk = selected[i:i + WORKDAY_PAGE_SIZE]
-        remaining = budget - fetched
-        if remaining > 0:
-            need = min(sum(1 for j in chunk if not j.get('raw_jd_text') and j.get('_ext')), remaining)
-            _fetch_workday_jds(chunk, portal, limit=need)
-            fetched += need
         if quality_cap:
             chunk = [j for j in chunk if (j.get('raw_jd_text') or '').strip()]
         kept.extend(chunk)
@@ -383,52 +388,84 @@ def _find_india_id(obj, _parent_facet_param: str = 'locationCountry') -> tuple[s
 
 def _fetch_workday_jds(jobs: list[dict], portal: Portal, limit: int | None = None) -> None:
     """
-    Fill raw_jd_text for Workday jobs.
-    Strategy 1 — Workday CXS individual-job JSON API (fast, no credits).
-    Strategy 2 — Firecrawl Docker batch_scrape on human-facing job_url (fallback when CXS is
-                  Cloudflare-blocked; uses Docker so no credit cost).
-    Mutates jobs in-place. Fetches at most `limit` missing JDs (default WORKDAY_JD_FETCH_LIMIT);
-    the quality-cap path passes limit == the company cap so the whole selected set gets JDs.
+    Fill raw_jd_text for Workday jobs, reading each description once.
+
+    A posting known from a recent complete run reuses its text (and its detail
+    location, which only the detail page supplies); a new posting of a role
+    that shares one text needs one read; the rest are read one role at a time
+    first, politely: one request at a time, seconds apart. A bot challenge
+    stops the company's reads at once, a plain 429 is waited out twice and
+    then stops them, and what could not be read keeps its last known text or
+    is marked `fetch_failed` so the next run tries again. See
+    providers/_description_reuse.py.
+
+    Mutates jobs in-place. Reads at most `limit` descriptions (default
+    WORKDAY_JD_FETCH_LIMIT), though never fewer than one per distinct role.
     """
     tenant   = portal.get('tenant', '')
     instance = portal.get('instance', '')
     if not tenant or not instance:
         return
 
+    for job in jobs:
+        if job.get('raw_jd_text'):  # the listing itself carried the text
+            job.setdefault('description_source', FETCHED)
+            job.setdefault('description_parser', WORKDAY_DESCRIPTION_PARSER)
     to_fetch = [j for j in jobs if not j.get('raw_jd_text') and j.get('_ext')]
-    to_fetch = to_fetch[:(limit or WORKDAY_JD_FETCH_LIMIT)]
     if not to_fetch:
         return
 
+    company = portal.get('company', '')
     career_site = portal.get('career_site', '')
     cxs_base = f"https://{tenant}.{instance}.myworkdayjobs.com/wday/cxs/{tenant}/{career_site}"
-    _log.info(f"    Fetching JDs for {len(to_fetch)}/{len(jobs)} jobs via Workday CXS API...")
-    ok = fail = 0
-    for job in to_fetch:
-        detail_url = cxs_base + job['_ext']
-        try:
-            r = requests.get(detail_url, headers=_HEADERS, timeout=REQUEST_TIMEOUT)
-            r.raise_for_status()
-            info = r.json().get('jobPostingInfo', {})
-            detail_location = _workday_detail_location(info)
-            if detail_location:
-                job['location_city'] = detail_location
-            detail_locations = _workday_detail_locations(info, detail_location)
-            if detail_locations:
-                job['locations'] = detail_locations
-            jd   = info.get('jobDescription', '') or info.get('jobSummary', '')
-            if jd:
-                job['raw_jd_text'] = strip_html(jd)
-                ok += 1
-            else:
-                fail += 1
-        except Exception:
-            fail += 1
+    _log.info(f"    Reading JDs for {len(to_fetch)}/{len(jobs)} jobs via Workday CXS API...")
 
-    _log.info(f"    JDs fetched (CXS): {ok} ok  {fail} missing/error")
+    reuse = DescriptionReuse.load(
+        company,
+        parser=WORKDAY_DESCRIPTION_PARSER,
+        platform="Workday",
+        legacy_parser=WORKDAY_DESCRIPTION_PARSER,  # unchanged since the 2026-09-15 import
+        legacy_empty_is_unknown=True,              # before stamping, no text meant a failed read
+        lookback=config.WORKDAY_CACHE_LOOKBACK,
+        pace_seconds=config.WORKDAY_JD_READ_INTERVAL,
+        max_consecutive_failures=config.WORKDAY_JD_MAX_FAILURES,
+    )
+    postings = [
+        Posting(
+            job_id=str(j.get('job_id') or ''),
+            title=j.get('title') or '',
+            place=None,  # the listing's place ("2 Locations") is not what a detail page gave last run
+            ref=j,
+            age_days=_posted_days_ago(j.get('date_posted')),
+            must_read=_needs_detail_location(j.get('location_city')),
+        )
+        for j in to_fetch
+    ]
+    challenged: list[bool] = []
 
+    def read(p: Posting) -> Read:
+        outcome = _read_workday_detail(p.ref, cxs_base)
+        if outcome.reason == "bot challenge":
+            challenged.append(True)
+        return outcome
+
+    found = reuse.describe_all(postings, read, budget=limit or WORKDAY_JD_FETCH_LIMIT)
+
+    for job, description in zip(to_fetch, found):
+        job['raw_jd_text'] = description.text
+        job['description_source'] = description.source
+        job['description_parser'] = WORKDAY_DESCRIPTION_PARSER
+        if description.source == CACHED:
+            entry = reuse.cached_entry(job.get('job_id'))
+            if entry is not None and entry.location:
+                job['location_city'] = entry.location
+                job['locations'] = list(entry.locations) or [entry.location]
+    reuse.log_summary(company)
+
+    # A challenge or rate limit is the site saying no: do not route around it.
+    # Any other total failure may be the API alone, so try the job pages once.
     still_missing = [j for j in to_fetch if not j.get('raw_jd_text') and j.get('job_url')]
-    if still_missing and ok == 0:
+    if still_missing and not reuse.blocked and not challenged and reuse.counts[FETCHED] == 0:
         urls = [j['job_url'] for j in still_missing]
         _log.info(f"    [FC FALLBACK] Scraping {len(urls)} Workday JD pages via Docker...")
         BATCH = 20
@@ -440,8 +477,86 @@ def _fetch_workday_jds(jobs: list[dict], portal: Portal, limit: int | None = Non
                 md = results.get(job['job_url'], '')
                 if md and len(md) > 500:
                     job['raw_jd_text'] = md
+                    job['description_source'] = FETCHED
                     fc_ok += 1
         _log.info(f"    [FC FALLBACK] JDs via Firecrawl: {fc_ok} ok  {len(still_missing) - fc_ok} missing")
+
+
+_MULTI_LOCATION = re.compile(r"^\s*\d+\s+locations?\s*$", re.IGNORECASE)
+_POSTED_DAYS = re.compile(r"(\d+)\+?\s+days?\s+ago", re.IGNORECASE)
+
+
+def _needs_detail_location(listing_location) -> bool:
+    """Only the detail page names the cities of a multi-location posting."""
+    text = str(listing_location or "").strip()
+    return not text or bool(_MULTI_LOCATION.match(text))
+
+
+def _posted_days_ago(posted_on) -> int:
+    """"Posted 3 Days Ago" -> 3, "Posted 30+ Days Ago" -> 30, today/unknown -> 0."""
+    text = str(posted_on or "")
+    if "yesterday" in text.lower():
+        return 1
+    match = _POSTED_DAYS.search(text)
+    return int(match.group(1)) if match else 0
+
+
+def _is_challenge(response) -> bool:
+    """Cloudflare is asking for a browser, not slowing us down."""
+    headers = getattr(response, "headers", None) or {}
+    if str(headers.get("Cf-Mitigated", "")).lower() == "challenge":
+        return True
+    status = getattr(response, "status_code", 200)
+    return status in (403, 429, 503) and "text/html" in str(headers.get("Content-Type", "")).lower()
+
+
+def _retry_after(response) -> float | None:
+    try:
+        seconds = float((getattr(response, "headers", None) or {}).get("Retry-After"))
+    except (TypeError, ValueError):
+        return None
+    return min(max(seconds, 1.0), 60.0)
+
+
+def _read_workday_detail(job: dict, cxs_base: str) -> Read:
+    """One posting's detail JSON: its description, and the locations only it names.
+
+    A bot challenge is a refused read, not a slow one: waiting cannot clear it, so
+    it is not retried, and the company's reads stop after several in a row
+    (WORKDAY_JD_MAX_FAILURES; some tenants challenge only some requests).
+    A plain 429 is waited out (Retry-After, else 5 s then 15 s) and, if it
+    outlasts the waits, stops the company's reads.
+    """
+    url = cxs_base + job['_ext']
+    for attempt in range(len(_RATE_LIMIT_WAITS) + 1):
+        try:
+            r = requests.get(url, headers=_HEADERS, timeout=REQUEST_TIMEOUT)
+        except Exception:
+            return Read.failed()
+        if _is_challenge(r):
+            return Read.failed("bot challenge")
+        status = getattr(r, "status_code", 200)
+        if status == 429:
+            if attempt == len(_RATE_LIMIT_WAITS):
+                return Read.blocked("rate limited (429)")
+            time.sleep(_retry_after(r) or _RATE_LIMIT_WAITS[attempt])
+            continue
+        if status in (404, 410):
+            return Read.text("")  # the posting is gone; there is no page to read
+        try:
+            r.raise_for_status()
+            info = r.json().get('jobPostingInfo', {})
+        except Exception:
+            return Read.failed()
+        detail_location = _workday_detail_location(info)
+        if detail_location:
+            job['location_city'] = detail_location
+        detail_locations = _workday_detail_locations(info, detail_location)
+        if detail_locations:
+            job['locations'] = detail_locations
+        jd = info.get('jobDescription', '') or info.get('jobSummary', '')
+        return Read.text(strip_html(jd) if jd else "")
+    return Read.failed()
 
 
 def _workday_detail_location(info: dict) -> str:
