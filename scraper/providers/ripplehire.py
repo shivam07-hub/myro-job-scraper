@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers._description_reuse import CACHED, FETCH_FAILED, FETCHED, DescriptionReuse
+from providers._description_reuse import FETCH_FAILED, FETCHED, DescriptionReuse, Read
 from providers.base import PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from schema import Portal
 from utils import is_india, strip_html
@@ -163,29 +163,35 @@ def _job_with_description(
     listing, so a reused posting is otherwise the same row a fetch would give.
     """
     listed = _doc_to_job(doc, portal, base, search_url)
-    hit = reuse.lookup(listed["job_id"], listed["title"], listed["location_city"]) if listed else None
-    if hit is not None:
-        description, source = hit
-        job = {**listed, "raw_jd_text": description}
-    else:
+    if not listed:
+        # Nothing to key a cache on until the detail page fills the doc in.
         detail_payload = _fetch_detail_payload(sess, base, token, doc)
-        if detail_payload:
-            doc = _merge_detail_payload(doc, detail_payload)
-        job = _doc_to_job(doc, portal, base, search_url)
+        job = _doc_to_job(_merge_detail_payload(doc, detail_payload) if detail_payload else doc, portal, base, search_url)
         if not job:
             return None
         if detail_payload:
             reuse.fetched(job["job_id"], job["title"], job["raw_jd_text"])
-            source = FETCHED
         else:
-            # A failed read says nothing about the page: keep what we knew.
             reuse.failed()
-            known = reuse.known(job["job_id"], job["title"], job["location_city"])
-            if known:
-                job["raw_jd_text"], source = known, CACHED
-            else:
-                source = FETCH_FAILED
-    job["description_source"] = source
+        job["description_source"] = FETCHED if detail_payload else FETCH_FAILED
+        job["description_parser"] = DESCRIPTION_PARSER
+        return job
+
+    read_job: dict = {}
+
+    def read() -> Read:
+        detail_payload = _fetch_detail_payload(sess, base, token, doc)
+        if not detail_payload:
+            return Read.failed()
+        merged = _doc_to_job(_merge_detail_payload(doc, detail_payload), portal, base, search_url)
+        if not merged:
+            return Read.failed()
+        read_job.update(merged)
+        return Read.text(merged["raw_jd_text"])
+
+    description = reuse.describe(listed["job_id"], listed["title"], listed["location_city"], read)
+    job = {**(read_job or listed), "raw_jd_text": description.text}
+    job["description_source"] = description.source
     job["description_parser"] = DESCRIPTION_PARSER
     return job
 

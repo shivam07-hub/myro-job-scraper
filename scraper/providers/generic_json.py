@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from config import REQUEST_TIMEOUT
-from providers._description_reuse import CACHED, FETCH_FAILED, FETCHED, DescriptionReuse
+from providers._description_reuse import FETCH_FAILED, FETCHED, DescriptionReuse, Read
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, ScrapeReason
 from utils import is_india, job_hash, strip_html
 
@@ -403,29 +403,21 @@ def _oracle_description(
     jid = mapped['_jid']
     if len(jd) >= _DETAIL_JD_MIN_CHARS or not site_num or not jid:
         return jd, FETCHED
-    hit = reuse.lookup(jid, mapped['_title'], mapped['_loc']) if reuse else None
-    if hit is not None:
-        cached, source = hit
-        if len(cached) > len(jd):
-            return cached, source
-        return jd, (FETCHED if jd else source)
-    detail_jd = _fetch_oracle_detail_jd(host, site_num, jid, headers)
-    if detail_jd and len(detail_jd) > len(jd):
-        jd = detail_jd
-    if not jd:
-        jd = _fetch_oracle_html_jd(host, site_num, jid)
-    if detail_jd is None and len(jd) < _DETAIL_JD_MIN_CHARS:
-        # A failed read says nothing about the page: keep what we knew.
-        if not reuse:
-            return jd, FETCH_FAILED
-        reuse.failed()
-        known = reuse.known(jid, mapped['_title'], mapped['_loc'])
-        if known and len(known) > len(jd):
-            return known, CACHED
-        return jd, FETCH_FAILED
-    if reuse:
-        reuse.fetched(jid, mapped['_title'], jd)
-    return jd, FETCHED
+
+    def read() -> Read:
+        detail_jd = _fetch_oracle_detail_jd(host, site_num, jid, headers)
+        text = detail_jd if detail_jd and len(detail_jd) > len(jd) else jd
+        if not text:
+            text = _fetch_oracle_html_jd(host, site_num, jid)
+        if detail_jd is None and len(text) < _DETAIL_JD_MIN_CHARS:
+            return Read.failed()
+        return Read.text(text)
+
+    if reuse is None:
+        outcome = read()
+        return (outcome.body, FETCHED) if outcome.kind == "text" else (jd, FETCH_FAILED)
+    description = reuse.describe(jid, mapped['_title'], mapped['_loc'], read, floor=jd)
+    return description.text, description.source
 
 
 def _extract_oracle_nested(data: dict) -> list[dict]:

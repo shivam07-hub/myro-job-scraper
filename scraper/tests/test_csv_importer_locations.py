@@ -27,7 +27,32 @@ class IngestCall:
         return type("Response", (), {"data": {}})()
 
 
-class FakeTable:
+class NoStoredDescriptions:
+    """Reads of existing jobs (collision check, publish guard) find nothing stored."""
+
+    _lookup = False
+
+    def select(self, *_a, **_k):
+        self._lookup = True
+        return self
+
+    def in_(self, *_a, **_k):
+        return self
+
+    def like(self, *_a, **_k):
+        return self
+
+    def neq(self, *_a, **_k):
+        return self
+
+    def _answer_lookup(self):
+        if not self._lookup:
+            return None
+        self._lookup = False
+        return type("Response", (), {"data": []})()
+
+
+class FakeTable(NoStoredDescriptions):
     def __init__(self) -> None:
         self.batches: list[list[dict]] = []
 
@@ -36,7 +61,7 @@ class FakeTable:
         return self
 
     def execute(self):
-        return type("Response", (), {"data": []})()
+        return self._answer_lookup() or type("Response", (), {"data": []})()
 
 
 class FakeSupabase:
@@ -52,7 +77,7 @@ class FakeSupabase:
         return IngestCall(self.jobs.upsert(params["p_rows"]))
 
 
-class TimeoutThenSplitTable:
+class TimeoutThenSplitTable(NoStoredDescriptions):
     def __init__(self) -> None:
         self.attempt_sizes: list[int] = []
         self._current_rows: list[dict] = []
@@ -62,6 +87,9 @@ class TimeoutThenSplitTable:
         return self
 
     def execute(self):
+        lookup = self._answer_lookup()
+        if lookup is not None:
+            return lookup
         size = len(self._current_rows)
         self.attempt_sizes.append(size)
         if size > 1:

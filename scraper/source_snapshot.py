@@ -15,7 +15,7 @@ from postgrest.exceptions import APIError
 
 from job_summary import extractive_job_summary
 from postgrest_pages import read_all_rows
-from schema import MIN_JOB_DESCRIPTION_LEN
+from schema import MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE, lacks_description
 from trusted_job_lifecycle import AGE_STALE_DAYS, delist_stale_jobs, sync_import_run
 
 log = logging.getLogger("source_snapshot")
@@ -101,6 +101,62 @@ def ingest_jobs(sb: Any, rows: list[dict]) -> Counter[str]:
     for group in _key_set_groups(rows):
         _split_on_timeout(group, write, "jobs ingest")
     return totals
+
+
+# A posting with no description this run is evidence it is still open, nothing
+# more: these are the only columns such a row may change on a job that exists.
+_SIGHTING_KEYS = ("job_id", "last_seen", "batch_date", "is_active")
+_HELD_LOOKUP_PAGE = 100
+
+
+def _ids_holding_a_description(sb: Any, job_ids: list[str]) -> set[str]:
+    """Which of these jobs already carry a real description (ids only, no text)."""
+    held: set[str] = set()
+
+    def read(chunk: list[str]) -> None:
+        rows = (
+            sb.table("jobs")
+            .select("job_id")
+            .in_("job_id", chunk)
+            .like("job_description", "_" * MIN_JOB_DESCRIPTION_LEN + "*")
+            .neq("job_description", MISSING_JD_NOTE)
+            .execute()
+        ).data or []
+        held.update(str(row.get("job_id")) for row in rows if row.get("job_id"))
+
+    for i in range(0, len(job_ids), _HELD_LOOKUP_PAGE):
+        _split_on_timeout(job_ids[i:i + _HELD_LOOKUP_PAGE], read, "jobs description lookup")
+    return held
+
+
+def hold_known_descriptions(sb: Any, rows: list[dict]) -> tuple[list[dict], int]:
+    """A posting this run could not read never replaces one Myro already shows.
+
+    A row whose description is empty or the "No JD provided" placeholder (the
+    read was blocked, failed, or the page has none) must not overwrite a real
+    description, nor the hashes, band, seniority and summary computed from the
+    placeholder. If the job already holds a real description, the row becomes a
+    sighting only: it stays open, and everything else is left as it was. A new
+    job, or one that never had text, is written normally.
+
+    Returns the rows to write and how many were held. Fails if the lookup
+    cannot be answered, rather than writing placeholders blind.
+    """
+    blank_ids = [str(row["job_id"]) for row in rows if row.get("job_id") and lacks_description(row.get("job_description"))]
+    if not blank_ids:
+        return rows, 0
+    holding = _ids_holding_a_description(sb, blank_ids)
+    if not holding:
+        return rows, 0
+    out: list[dict] = []
+    held = 0
+    for row in rows:
+        if str(row.get("job_id")) in holding and lacks_description(row.get("job_description")):
+            out.append({key: row[key] for key in _SIGHTING_KEYS if key in row})
+            held += 1
+        else:
+            out.append(row)
+    return out, held
 
 
 def finalize_source_snapshot(

@@ -24,6 +24,18 @@ _Avoid_: delist, deactivate, retire (age-delist closes the card; unload is a lat
 A provider listing that stopped before its end, like Workday past about 2,000 postings. What it showed is open; what it did not reach proves nothing. The run publishes and stamps what it saw, records `partial`, and closes nothing.
 _Avoid_: capped run (a company cap is a choice; this is the source stopping)
 
+**Unread description**:
+A posting whose description this run could not read: the read was blocked or failed, or the run stopped before reaching it. It proves the posting is open and says nothing about its text. Publication never lets one replace a real description the feed already holds, nor the hashes, band, seniority or summary derived from it; it only records the sighting.
+_Avoid_: missing JD, empty description (an **Empty page** is a read that worked and found no text)
+
+**Carried description**:
+The last real text of a posting, kept from a recent complete run folder when this run could not read it. It is the company's own text, possibly older than the posting's current wording, and is re-read once per refresh window.
+_Avoid_: cached copy, fallback text
+
+**Shared description**:
+The text a new posting is given without its own read, because its title carried one text on at least 5 postings and 95% of them last run, and one new posting of that title just read the same text. Never applied to a posting that needs its own page (a multi-location Workday listing).
+_Avoid_: borrowed description (that is the labelled, separately stored role text for postings whose page has none; not built)
+
 **Company skill demand**:
 One company's current hiring skills, one row per skill, including a skill that has fallen to zero jobs.
 _Avoid_: skill profile, job_skills, taxonomy
@@ -33,6 +45,8 @@ _Avoid_: skill profile, job_skills, taxonomy
 - A **Source snapshot writer** publishes one **Source snapshot** per company in the run, then performs **Feed close**
 - A **Model-owned field** is never written by a **Source snapshot** except first-fill empty `job_summary`
 - `--company` canaries skip the age step of **Feed close**; they never delete rows
+- A **Source snapshot** row that carries an **Unread description** is written as a sighting only when the job already holds a real description; a new job, or one that never had text, is written in full
+- Providers decide each posting's description through one module (`DescriptionReuse.describe` / `describe_all`): reuse it, share it, read it, or carry it; a provider supplies only how to read one posting
 - A nightly **Source snapshot** publish leaves **Company skill demand** unchanged. A complete full import refreshes it.
 
 ## Example dialogue
@@ -45,4 +59,5 @@ _Avoid_: skill profile, job_skills, taxonomy
 
 ## Flagged ambiguities
 
+- "empty" description: an **Empty page** (read worked, the company's page has none; retried weekly) is not an **Unread description** (we could not read it; retried next run). Rows written before descriptions were stamped cannot tell them apart, so Workday treats an old row with no text as unread
 - "retire" in True_Yodha verifier logs means archive-then-delete after the one-hour clock, not the 30-day age backstop and not `--deactivate-missing`
