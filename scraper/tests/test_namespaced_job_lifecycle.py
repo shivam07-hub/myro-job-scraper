@@ -36,6 +36,17 @@ class _Query:
         self.rows = [row for row in self.rows if row.get(column) > value]
         return self
 
+    def neq(self, column, value):
+        self.rows = [row for row in self.rows if row.get(column) != value]
+        return self
+
+    def like(self, column, pattern):
+        # The importer's one use: at least this many characters ("____*").
+        assert set(pattern) == {"_", "*"}
+        shortest = pattern.count("_")
+        self.rows = [row for row in self.rows if len(row.get(column) or "") >= shortest]
+        return self
+
     def order(self, column, desc=False):
         self.rows = sorted(self.rows, key=lambda row: row[column], reverse=desc)
         return self
