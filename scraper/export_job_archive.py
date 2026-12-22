@@ -94,7 +94,6 @@ PROTECTION_TABLES = {
     "user_match": "user_job_matches",
     "application": "job_applications",
     "feedback": "job_feedback_events",
-    "report": "job_reports",
 }
 
 
