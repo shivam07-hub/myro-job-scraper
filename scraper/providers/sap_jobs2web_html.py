@@ -84,6 +84,10 @@ def _build_listing_url(base_url: str, startrow: int) -> str:
 _TILE_LOCATION_LABEL_RE = re.compile(r"location|city|state|country|region", re.IGNORECASE)
 
 
+# "Results <b>1 – 10</b> of <b>573</b>"
+_TOTAL_RE = re.compile(r"<b>\s*[\d,]+\s*(?:–|-|&ndash;)\s*[\d,]+\s*</b>\s*of\s*<b>\s*([\d,]+)\s*</b>")
+
+
 def _extract_tile_rows(soup: BeautifulSoup) -> list[dict]:
     """Career Site Builder tile layout: ``ul#job-tile-list li.job-tile``.
 
@@ -223,9 +227,9 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
     jobs: list[dict] = []
     seen_ids: set[str] = set()
     seen_detail_urls: set[str] = set()
+    seen_listed: set[str] = set()
 
     startrow = 0
-    page_size_hint = 25
     max_pages = 1000
     page = 0
 
@@ -249,10 +253,10 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
             break
 
         rows = _extract_rows(list_html)
-        if not rows:
+        if not any(urljoin(endpoint, row["href"]) not in seen_listed for row in rows):
             break
+        seen_listed.update(urljoin(endpoint, row["href"]) for row in rows)
 
-        new_on_page = 0
         for row in rows:
             # Fast path: for India-only runs, skip obvious non-India rows before
             # expensive per-job detail fetch.
@@ -302,14 +306,15 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
                     "industry": industry,
                 }
             )
-            new_on_page += 1
             if len(jobs) >= cap:
                 break
 
-        # End conditions
-        if new_on_page == 0 or len(rows) < page_size_hint:
+        # Boards show 10, 20, 25 or 50 jobs a page, so only the board's own
+        # count, or a page with nothing new, says where the list ends.
+        startrow += len(rows)
+        total = _TOTAL_RE.search(list_html)
+        if total and startrow >= int(total.group(1).replace(",", "")):
             break
-        startrow += page_size_hint
 
     _log.info(f"    {len(jobs)} jobs via SAP Jobs2Web HTML ({company})")
     return jobs

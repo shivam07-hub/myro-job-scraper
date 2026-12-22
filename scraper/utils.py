@@ -59,6 +59,9 @@ def strip_html(html: str) -> str:
     unescaped = _html.unescape(html)
     s = _Stripper()
     s.feed(unescaped)
+    # Without close(), text ending in "R&D" or "C&I" stays buffered as a
+    # possible unfinished entity and the whole string comes back empty.
+    s.close()
     return s.get_text()
 
 
