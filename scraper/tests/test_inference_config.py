@@ -75,3 +75,20 @@ def test_job_embeddings_reject_remote_endpoint() -> None:
         resolve_job_embedding_config({
             "JOB_EMBEDDING_BASE_URL": "https://embedding.example/v1",
         })
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["https://openrouter.ai/api/v1", "https://OpenRouter.ai/api/v1/", "https://eu.openrouter.ai/api/v1"],
+)
+def test_inference_never_reaches_openrouter(base_url: str) -> None:
+    """OpenRouter is Myro's one paid model account. It pays only for AI a person
+    on Myro asked for (Shivam, 2026-11-30), so no scrape or enrichment may reach
+    it — not even with the model on an allowlist."""
+    with pytest.raises(ValueError, match="OpenRouter"):
+        resolve_inference_config({
+            "INFERENCE_BASE_URL": base_url,
+            "INFERENCE_API_KEY": "placeholder",
+            "INFERENCE_MODEL": "google/gemma-3-4b",
+            "OPEN_WEIGHT_MODEL_ALLOWLIST": "google/gemma-3-4b",
+        })

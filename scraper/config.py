@@ -11,6 +11,10 @@ load_environment()
 _LOCAL_INFERENCE_BASE_URL = "http://localhost:1234/v1"
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _CLOUDFLARE_HOST = "api.cloudflare.com"
+# OpenRouter is Myro's one paid model account, and it pays only for AI a person
+# on Myro asked for (Shivam, 2026-11-30). Scraping and enrichment never call it,
+# however the endpoint is configured.
+_OPENROUTER_HOST = "openrouter.ai"
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,11 @@ def _is_loopback_base_url(base_url: str) -> bool:
     return urlparse(base_url).hostname in _LOOPBACK_HOSTS
 
 
+def _is_openrouter_base_url(base_url: str) -> bool:
+    host = (urlparse(base_url).hostname or "").lower()
+    return host == _OPENROUTER_HOST or host.endswith("." + _OPENROUTER_HOST)
+
+
 def _cloudflare_workers_ai_base_url(values: Mapping[str, str]) -> str:
     account_id = _first_env(values, "CLOUDFLARE_ACCOUNT_ID", "CF_ACCOUNT_ID")
     model = _first_env(values, "CLOUDFLARE_WORKERS_AI_MODEL")
@@ -70,6 +79,8 @@ def resolve_inference_config(env: Mapping[str, str] | None = None) -> InferenceC
         default=cloudflare_base_url
         or _first_env(values, "LM_STUDIO_BASE_URL", default=_LOCAL_INFERENCE_BASE_URL),
     ).rstrip("/")
+    if _is_openrouter_base_url(base_url):
+        raise ValueError("the scraper never calls OpenRouter; it pays only for Myro users' AI")
     using_cloudflare = _is_cloudflare_workers_ai_base_url(base_url)
     api_key = _first_env(
         values,
