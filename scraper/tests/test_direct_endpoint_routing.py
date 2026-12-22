@@ -182,6 +182,19 @@ def test_shared_phenom_boards_are_split_by_employer() -> None:
     check("Oliver Wyman facet", _portal("Oliver Wyman")["phenom_fields"]["business"] == ["Oliver Wyman"])
 
 
+def test_godrej_board_is_split_by_real_employer() -> None:
+    # Every group employer's jobs were stored as Godrej Consumer Products.
+    named = {}
+    for company in ("Godrej Capital", "Godrej Properties", "Godrej Consumer Products", "Godrej Agrovet"):
+        portal = _portal(company)
+        check(f"{company} on the Phenom board", portal["ats"] == "phenom_ssr")
+        [named[company]] = portal["phenom_fields"]["company_name"]
+    check("four different employers", len(set(named.values())) == 4)
+    rest = _portal("Godrej Industries Group")
+    check("the rest leaves out all four", set(rest["phenom_exclude_fields"]["company_name"]) == set(named.values()))
+    check("the rest is not narrowed", "phenom_fields" not in rest)
+
+
 def test_each_company_has_one_active_route() -> None:
     companies = [p["company"] for p in parse_portals()]
     check("no duplicate companies", len(companies) == len(set(companies)))
@@ -190,6 +203,7 @@ def test_each_company_has_one_active_route() -> None:
 def main() -> None:
     test_direct_endpoint_routes()
     test_shared_phenom_boards_are_split_by_employer()
+    test_godrej_board_is_split_by_real_employer()
     test_each_company_has_one_active_route()
     print("All direct endpoint routing tests passed.")
 

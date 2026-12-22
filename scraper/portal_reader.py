@@ -877,10 +877,27 @@ def _lever(rows) -> list[Portal]:
 # Phenom boards several employers share: which of the board's jobs are this company's.
 _DHL_BOARD = "https://careers.dhl.com/global/en/search-results"
 _BLUE_DART_JOBS = {"country": ["India"], "jobCompany": ["Blue Dart Express Limited"]}
+_GODREJ_BOARD = "https://careers.godrejindustries.com/in/en/search-results?qcountry=India"
+_GODREJ_EMPLOYERS = {
+    "Godrej Capital": "GODREJ CAPITAL LIMITED",
+    "Godrej Properties": "GODREJ PROPERTIES LIMITED",
+    "Godrej Consumer Products": "GODREJ CONSUMER PRODUCTS LIMITED",
+    "Godrej Agrovet": "GODREJ AGROVET LIMITED",
+}
 _PHENOM_SSR_FILTERS: dict[str, dict] = {
     "Oliver Wyman": {"phenom_fields": {"country": ["India"], "business": ["Oliver Wyman"]}},
     "Blue Dart": {"phenom_fields": _BLUE_DART_JOBS},
     "DHL": {"phenom_exclude_fields": _BLUE_DART_JOBS},
+    **{
+        company: {"phenom_fields": {"country": ["India"], "company_name": [employer]}}
+        for company, employer in _GODREJ_EMPLOYERS.items()
+    },
+    # Chemicals, corporate, Living, Ventures and jobs the board names no employer for.
+    "Godrej Industries Group": {
+        "phenom_exclude_fields": {
+            "country": ["India"], "company_name": list(_GODREJ_EMPLOYERS.values()),
+        }
+    },
 }
 
 
@@ -892,7 +909,7 @@ def _phenom_api(rows, india_only: bool = True) -> list[Portal]:
         "Procter & Gamble": "https://www.pgcareers.com/in/en/search-results?qcountry=India",
         "BCG": "https://careers.bcg.com/global/en/search-results?keywords=india",
         "HP (HPE)": "https://careers.hpe.com/us/en/search-results?qcountry=India",
-        "Godrej Consumer Products": "https://careers.godrejindustries.com/in/en/search-results?qcountry=India",
+        **dict.fromkeys([*_GODREJ_EMPLOYERS, "Godrej Industries Group"], _GODREJ_BOARD),
         "Philip Morris International": "https://join.pmicareers.com/gb/en/search-results",
         "Oliver Wyman": "https://careers.marsh.com/global/en/oliver-wyman-search",
         "IDFC FIRST Bank": "https://careers.idfcfirst.bank.in/in/en/search-results",
