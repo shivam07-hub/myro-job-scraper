@@ -1,5 +1,7 @@
 # Backlog — carry into the next run
 
+> **CLOSED 2026-12-23.** Items 1–6 are done. Items 7–12 and 14 belong to True_Yodha. Item 13 was handled by fixing database load in code (the owner rules out a bigger instance). The live backlog is `CLAUDE.md` → PENDING WORK.
+
 Written 2026-08-13, after the 2026-08-08 full India scrape (28,957 published) and
 the dashboard data audit that followed it.
 

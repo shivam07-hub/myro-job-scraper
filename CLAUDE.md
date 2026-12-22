@@ -35,13 +35,12 @@ Weekly global scrape of 100+ company portals → full JDs → LM Studio skill ex
 
 ---
 
-## CURRENT STATE (as of 2026-09-07)
+## CURRENT STATE (as of 2026-12-23)
 
-- **✅ INCIDENT 2026-09-18 — no source publication 2026-09-09 → 09-30 — recovered.** Root cause: the Codex automation was paused (and stale), and the "stalled runs" were dry-run/test log noise. Recovered 2026-09-30/10-01. Since 2026-10-10 Railway publishes (weekly, Monday 01:00 IST, since 2026-12-01; daily before) and the laptop only runs inference; see `PENDING WORK → 00a` for the locked decisions and `00` for the record.
+- **✅ INCIDENT 2026-09-18 — no source publication 2026-09-09 → 09-30 — recovered.** Root cause: the Codex automation was paused (and stale), and the "stalled runs" were dry-run/test log noise. Recovered 2026-09-30/10-01. Since 2026-10-10 Railway publishes (weekly, Monday 01:00 IST, since 2026-12-01; daily before) and the laptop only runs inference. Decisions and the full record: `RUN_HISTORY.md` → "Moved from CLAUDE.md on 2026-12-23".
 - **Session 2026-12-22 — listings that stopped early, and nine new employers.** Three readers were silently incomplete. **Phenom** (12 companies) paged HTML results whose order changes between requests and whose "next" link drops the India filter; it now asks the site's own facet search (`POST /widgets`, 500 jobs per request), which reports every job (Godrej 736 against 576 live, IDFC 1,383). **SAP Jobs2Web** assumed 25 jobs a page and stopped after page 1 on boards that show 10 (Nestlé 10 of 44, McDonald's GCC 10 of 34, GMR 6 of 82). **`strip_html`** returned nothing for text ending in `R&D` or `C&I`, so those jobs were dropped as untitled, on every provider that cleans titles with it. New: Larsen & Toubro, Walmart, DHL, Blue Dart, Mahindra Group, Flipkart, Navi, Marico, and PwC India on a route that runs. New reusable readers: `turbohire`, `sensehq`.
-- **Session 2026-09-07 — source snapshot writer landed; Stripe canary found two publication bugs, now fixed.** `source_snapshot.py` owns homogeneous PostgREST upserts (omit-to-preserve cannot NULL sibling `job_summary` cells) and feed close (presence + 30-day age delist on full scope only). Physical unload is True_Yodha after a one-hour quarantine — this writer does not delete rows. Stripe `--company` upserted 40 rows then crashed on `p_limit=10000`; mixed fill/preserve also wiped 11 LLM summaries. Repair those 11 with extractive fill, re-run the Stripe canary, then a full-scope publish is safe to close `last_seen` older than 30 days. Clock stays on this laptop; uncommitted on `main` after `223578206`.
-- **Job-feed contract (2026-09-07):** `--company-cap` default is **0 (unlimited)** on `main.py`, `daily_poll.py`, and `daily_cycle.py`. Provider listing loops no longer substitute a silent 2000. Workday lists up to `WORKDAY_MAX_JOBS` (runaway 100000) and fetches JDs for the full selected set when uncapped. Quality `select_for_cap` still runs only when a positive cap is passed. Every imported row gets an **extractive `job_summary`** at scrape/import if the DB cell is empty; the LLM summary remains an upgrade and is never overwritten by a re-scrape. After a full-scope publish, jobs with `last_seen` older than **30 days** are closed (`AGE_STALE_DAYS`); `--company` canaries skip that backstop. NULL `last_seen` (extension saves) is left alone. Clock stays on this laptop this version; cloud move is next. Opaque HTML boards try [Scrapling](https://github.com/D4Vinci/Scrapling) HTTP fetch before Firecrawl (`scrapling_client.py`). Direct ATS APIs stay the default.
-- **Data:** 53,046 jobs in Supabase (`jobs`, project `gipvxuugajkugntwkeiz`), 46,206 currently active, and 413,836 `job_skills` rows (read-only snapshot 2026-07-12; active count moves as the delisting loop runs).
+- **Job-feed contract (2026-09-07):** `--company-cap` default is **0 (unlimited)** on `main.py`, `daily_poll.py`, and `daily_cycle.py`. Provider listing loops no longer substitute a silent 2000. Workday lists up to `WORKDAY_MAX_JOBS` (runaway 100000) and fetches JDs for the full selected set when uncapped. Quality `select_for_cap` still runs only when a positive cap is passed. Every imported row gets an **extractive `job_summary`** at scrape/import if the DB cell is empty; the LLM summary remains an upgrade and is never overwritten by a re-scrape. After a full-scope publish, jobs with `last_seen` older than **30 days** are closed (`AGE_STALE_DAYS`); `--company` canaries skip that backstop. NULL `last_seen` (extension saves) is left alone. Opaque HTML boards try [Scrapling](https://github.com/D4Vinci/Scrapling) HTTP fetch before Firecrawl (`scrapling_client.py`). Direct ATS APIs stay the default.
+- **Data (read-only snapshot 2026-12-23):** 69,189 active jobs in Supabase (`jobs`, project `gipvxuugajkugntwkeiz`). 15,902 of them have no description, mostly Accenture (6,504) and Kotak Mahindra Bank (5,923). 3 have no seniority level (12,885 in September). Enrichment backlog about 1,000.
 - **Portals:** `KNOWN_PORTALS.md` is the source of truth — current parser count **345 active rows** (2026-12-23). The 2026-07-12 `career-ops` audit added five Greenhouse boards and first-class Ashby parsing for Deepgram/Zapier; ElevenLabs remains parked for location-semantic review. Per-crack history lives there + in git, not here.
 - **Scale-out discovery pipeline (`scraper/discovery/`, built 2026-06-13):** path to grow company coverage toward 10k. **(a) College-seed path** — `phase0_discover.py` spends Firecrawl **cloud** credits (`cloud_extract`) to pull recruiter names off Tier-1/2 college placement pages (`college_sources.json`, 41 sources → 1,146 companies in `seed_companies.{json,csv}`); then FREE `resolve_ats.py` probes Greenhouse/Lever/Ashby/SmartRecruiters with slug candidates + collision guards → `promote_candidates.py` token+name-dedups. Yield ~18 net-new per ~1,150 seed (diminishing — top recruiters are Workday/Darwinbox, not token boards). **(b) Board-directory harvest (the real 10k lever, FREE)** — `harvest_boards.py` + shared `ats_probes.py`: feed candidate tokens (`board_tokens.txt`, collected free via `site:boards.greenhouse.io`/`jobs.lever.co`/etc. searches → real slugs, no 404 waste), probe, India-filter, dedup vs live portals, emit promote stubs. First run: 29 tokens → 23 net-new India boards (~80% conversion). **Quality caveat: SmartRecruiters + some Lever surface staffing/aggregator/microtask boards (Squircle, CapitalAim, TMI, Welocalize, Weekday) — exclude these from promotion; they pollute the candidate-facing DB. Promote product-company boards only.** Ashby routing is hardcoded in `portal_reader.py` (`ats_overrides`/`endpoint_overrides` dicts) — add new Ashby companies there, not just KNOWN_PORTALS. **Always regenerate `diagnose.py` on a fresh run before `--probe-crack`; a stale NEEDS_CRACK list wastes credits re-discovering already-cracked companies (happened 2026-06-13: all 10 stubs were already live).**
 - **Saved-job discovery signal (`scraper/discovery/saved_job_portal_signals.py`):** read-only bridge from durable extension saves to scraper coverage. It reads `job_applications(status=saved)` plus extension-created `jobs`, reconciles company/host/ATS tokens against active `KNOWN_PORTALS.md`, validates missing Greenhouse/Lever/Ashby/SmartRecruiters boards with the existing free probes, and reports native-ID duplicates that may need a guarded application relink. Reports go to git-ignored `logs/`; the command never mutates Supabase or the registry. Run `cd scraper && python discovery/saved_job_portal_signals.py`; use `--no-probe` for an offline reconciliation-only pass.
@@ -51,11 +50,11 @@ Weekly global scrape of 100+ company portals → full JDs → LM Studio skill ex
 - **Quality-aware per-company cap (optional probe, not the daily default):** when a positive `--company-cap` is passed, companies at/under that cap keep every role; over it, `scrape_select.select_for_cap()` keeps technical (`career_band=engineering_data`) + JD-bearing roles over an arbitrary tail (title stoplist drops guard/facilities/clerical; `CAP_MIN_JD_CHARS=300`). Daily poll default is uncapped. Design + guard tests: `docs/DESIGN_quality_aware_company_cap.md`, `tests/test_scrape_select.py`, `tests/test_workday_quality_cap.py`.
 - **Layout:** tests in `scraper/tests/` (+ conftest); narrative docs + handoffs in `docs/`; root keeps CLAUDE/AGENTS/README/KNOWN_PORTALS/RUN_HISTORY/HANDOVER.
 - **Health tracking:** official per-company counts only after a real `csv_importer.py` load; scrape-only counts are provisional and stay local.
-- **Forward-only async enrichment is deployed, automated, and live-data verified:** `csv_importer.py --source-only` publishes source fields without erasing enrichment; `enrichment_worker.py` drains a durable queue after publication. Historical rows remain untracked and are never backfilled. Personalized search can request priority enrichment. Since 2026-10-10 a Railway cron (`daily-poll`; Mondays 01:00 IST since 2026-12-01, daily before) owns the poll-and-publish schedule, and an hourly launchd agent on the laptop drains embeddings and enrichment (`daily_cycle.py --inference-only`); see `docs/RAILWAY.md`. Polls pin one immutable run date, so a scrape that crosses midnight still resolves and publishes one complete folder. The next poll is re-anchored 24 hours after publication finishes. Railway remains an optional always-on upgrade. See `scraper/ASYNC_ENRICHMENT.md`.
+- **Forward-only async enrichment is deployed, automated, and live-data verified:** `csv_importer.py --source-only` publishes source fields without erasing enrichment; `enrichment_worker.py` drains a durable queue after publication. Historical rows remain untracked and are never backfilled. Personalized search can request priority enrichment. Since 2026-10-10 a Railway cron (`daily-poll`; Mondays 01:00 IST since 2026-12-01, daily before) owns the poll-and-publish schedule, and an hourly launchd agent on the laptop drains embeddings and enrichment (`daily_cycle.py --inference-only`); see `docs/RAILWAY.md`. Polls pin one immutable run date, so a scrape that crosses midnight still resolves and publishes one complete folder. See `scraper/ASYNC_ENRICHMENT.md`.
 - **Source seniority normalization is forward-only:** `writer.to_canonical()` calls `job_seniority.py` before a future source publication. It combines provider metadata, explicit title signals, and source-JD experience requirements into Myro's canonical ladder (`intern`, `entry`, `mid`, `senior`, `lead`, `executive`); it is deterministic, uses no model or enrichment queue, and never rewrites historical Supabase rows.
 - **Source Career Band normalization is forward-only:** `writer.to_canonical()` calls `job_career_band.py` before a future source publication. It maps explicit title signals and the controlled role domain into one of Myro's four role families; it is deterministic, uses no model or enrichment queue, and never rewrites historical Supabase rows.
 - **Source-first semantic job retrieval is deployed:** active jobs with a parseable source posting date in the latest 14 calendar dates were enrolled once; unknown-date and older history is deliberately excluded. New jobs and material source changes are enrolled automatically. `job_embedding_worker.py` uses local LM Studio Nomic 768-dimensional embeddings, stores vectors in service-role-only `private.job_embeddings`, and exposes a trust-filtered nearest-neighbor RPC with no similarity/skill sieve. See `scraper/JOB_EMBEDDINGS.md`.
-- **Upskilling question-bank pilot is implemented:** isolated `scraper/question_bank/` pipeline for Machine Learning, Product Strategy, Management Consulting, and Financial Accounting. Live schema/taxonomy preflight passes; `skill_questions` remains empty until source JSONL is supplied, local LM Studio is loaded, and an explicit `--publish` run succeeds. Unlike job enrichment, question-bank config still intentionally refuses non-loopback LLM URLs.
+- **Upskilling question bank is populated:** 1,179 active questions across 26 skills on 2026-12-23. The isolated pipeline is `scraper/question_bank/`. Unlike job enrichment, question-bank config still intentionally refuses non-loopback LLM URLs.
 
 ### Output folder location
 > **In-repo.** CSV/JSON outputs live inside the repo (git-ignored, not committed).
@@ -375,6 +374,8 @@ direct provider before putting it in the recurring scrape.
 Scraper = discovery (new jobs). Community = freshness (is this still open?).
 
 ### job_reports table (live in Supabase)
+> **Dropped in production on 2026-12-10** (0 rows, nothing wrote it). Reports of a dead listing now go to `job_feedback_events` in True_Yodha. The rest of this section is the original design.
+
 - Single "Report as Inactive" button — no reason dropdown
 - Auth required (True_Yodha user account)
 - 1 report per user per job — UNIQUE(job_id, user_id) enforced in DB
@@ -491,99 +492,42 @@ Confirmed blocked: Engie, GE Aerospace, Ford, Medtronic, Inspire Brands, Hitachi
 
 > Agile/forward-only doc: completed work is pruned from here once shipped. History lives in git + `RUN_HISTORY.md`; portal status lives in `KNOWN_PORTALS.md`.
 
-### 00a — Decisions locked 2026-10-03 (grill session) and their status
+### Standing decisions (still in force)
 
-| # | Decision | Status |
+- Railway publishes weekly, Monday 01:00 IST (cron `30 19 * * 0`, since 2026-12-01). The laptop only runs inference, hourly.
+- Enrichment stays on local LM Studio. The 2026-10-17 checkpoint passed: the backlog is about 1,000, against a limit of 5,000.
+- A run that sees under 50% of a company's last complete count is partial and closes nothing.
+- Very large hirers become role prep, not full listings (Kotak, Wipro, EY, Tata Capital).
+- No Supabase compute upgrade; fix database load in code.
+- Dream Sports stays parked; recheck its careers page monthly.
+- The staleness alert lives in True_Yodha and must allow more than 7 days, because the poll is weekly.
+
+### A — Backlog, in order (measured 2026-12-23)
+
+**1. Before Monday 2026-12-28 01:00 IST: about 8,100 live jobs are due to close.** They were last seen before 2026-11-28, so the 30-day rule closes them in that run. 7,496 are Accenture, 215 NXP, 106 Rippling. About 3,800 more follow on 2027-01-04 (Accenture 2,066, DBS 380, Deutsche Bank 313, Barclays 213, DXC 202, Intel 110). Most are Workday, which challenges the reader, so "not seen" does not prove "closed". Owner decides: let them close, or hold companies whose board refused to answer. Do not bypass the challenge.
+
+**2. After Monday's run: check the 24 companies that ran for the first time,** plus PwC India and Flipkart on their new routes. Expected counts: Larsen & Toubro ~2,600, IDFC FIRST ~1,383, Mahindra Group ~566, Blue Dart 215, DHL 162, Navi 49, Flipkart 4, Marico 1. Nestlé should be 44, GMR 82, McDonald's GCC 34. A zero may mean the site refuses Railway's European address.
+
+**3. Merge the ready pull requests.** All ten below were trial-merged together on 2026-12-23 and all 759 tests passed: #5 (stop writing jobs.csv), #19 (SAP), #20 (Kroll), #21 (Motherson), #25 (Optiver), #26 (decimal years of experience), #30 (never call OpenRouter), #35 (drop job_reports references). #16 (ICICI), then #18 (BNP Paribas, stacked on #16). The last two each spend 1 Firecrawl credit per weekly run.
+
+**4. Repair, then merge.**
+
+| PR | What it brings | What is wrong |
 |---|---|---|
-| 1 | Branch `fix/first-seen-is-discovery-not-last-crawl` reaches `main` by PR, merged with a merge commit | done — PR #1 merged as `2e127cb2` (2026-10-10) |
-| 2 | The stranded India-keyword fix (`5cdcfb69`) ships in that PR | done (`3ded7245`) |
-| 3 | **Hybrid clock:** Railway cron runs `daily_poll.py` (scrape → resolve → publish). The laptop only runs inference (embeddings, enrichment) | **live** — Railway project `myro-job-scraper`, service `daily-poll` (builds `main`, Dockerfile, image ~210 MB) |
-| 4 | Railway service gets a small volume for `All_CSV_Outputs/` and `logs/` | done — volume `scraper-data`, 5 GB, mounted at `/data` |
-| 5 | Laptop: launchd agent, hourly, runs `daily_cycle.py --inference-only`. A busy lock is a quiet skip | **installed** 2026-10-10 (`~/Library/LaunchAgents/com.myro.inference-drain.plist`); logs `logs/inference_YYYY_MM_DD.log` |
-| 6 | Codex automation `daily-trusted-career-poll` bridges until the first green Railway publish, then is set to PAUSED | pending — pause right after the first green Railway publish (first run 2026-10-10 01:00 IST) |
-| 7 | Staleness alert (no `job_source_runs` for 36h) lives in True_Yodha | filed as a True_Yodha task — **widen past 7 days** now that the poll is weekly (2026-12-01) |
-| 8 | Lifecycle coverage floor: below **50%** of the last complete count, a run is partial and demotes nothing | done (`7700384e`) |
-| 9 | Enrichment stays on local LM Studio. **Checkpoint 2026-10-17:** if the backlog is not under 5,000, revisit paid open-weight inference | pending check |
-| 10 | Fallback (Scrapling) route titles and places jobs from the job page; Atomicwork re-added (2 India jobs) | done (`5078a4d4`) |
-| 11 | Scrapling fetcher is a core requirement, checked at startup | done (`a9653857`) |
-| 12 | Dream Sports stays parked; recheck its careers page monthly | parked |
-| 13 | Railway cron at **01:00 IST** daily (~10h run, publishes by ~11:00 IST) | **changed 2026-12-01 to weekly**, Monday 01:00 IST: cron `30 19 * * 0` on the service and in `railway.json`. Owner: a full re-scrape every night was redundant. Weekly means a closed listing can stay up to 7 days and a new one can take up to 7 days to appear; the 30-day age close is unaffected |
-| 14 | Claude builds the Railway setup; the owner installs the CLI, runs `railway login`, and pastes the 4 secrets | done — secrets loaded by the owner via stdin from `scraper/.env` (never through Claude) |
+| #15 | HDFC Bank, Pfizer, Jefferies; Standard Chartered from 0 to about 290 | Conflicts in `portal_reader.py`, `taleo.py` and one test |
+| #7 | Jobs whose id was renamed get a company and close on time (245 such live rows) | 4 of its tests fail on `main`: the fake database lacks `like` |
+| #24 | Macquarie, about 70 jobs | Stacked on the closed #23; move it onto `main` |
+| #28 | CDSL, 69 jobs | Conflict in one test file |
 
-**Follow-ups from the cutover:**
-- `railway.json` (Config as Code) is deprecated and keeps working until **2026-12-01**. The cron, Dockerfile path and restart policy are also set directly on the service, so nothing breaks then; migrate with `railway config migrate` before that date anyway.
-- The service runs in **europe-west4**. After the first run, compare per-company counts with the 2026-09-30 laptop run; a company that drops to 0 only on Railway may be geo-blocking non-Indian IPs.
-- Operating the cutover: `docs/handoffs/HANDOFF_2026-10-10_railway_cutover.md`.
+**5. 59 active companies published nothing in the last three weekly runs.** 25 are Workday, 12 of them with live jobs still showing (item 1). Not Workday, so likely fixable: ServiceNow (75 jobs until 2026-11-30), Rippling (107 until 11-14), Visa, Societe Generale, Tech Mahindra, Persistent, Nykaa, Kearney, Virtusa, Juspay, Confluent, Thoughtworks, Storable, Binance, Sanas, Simon-Kucher. Confirm each has open India jobs before fixing it. Flipkart, PwC India and Standard Chartered are covered by items 2 and 4.
 
-### 00 — INCIDENT: ingestion stopped 2026-09-09 (filed 2026-09-19 from a True_Yodha session)
+**6. 15,902 live jobs have no description.** Accenture 6,504 (its job pages are challenged, so it needs a route that is not Workday). Kotak 5,923 (role cards are the plan). Wells Fargo 767.
 
-Found while auditing one user's matches in True_Yodha. Nobody noticed for 9 days. Not investigated in this repo yet; everything below was measured, not guessed, unless marked as a hypothesis.
+**7. Role cards cannot be switched on.** `public.job_postings` was created on 2026-11-30 and no longer exists in production. With `ROLE_CARD_COMPANIES` set, the importer stops before writing. Find out who dropped it before recreating it.
 
-**What production shows (Supabase, measured 2026-09-18):**
+**8. Five companies are stuck as partial every week,** so their closed jobs stay up to 30 days: ANZ Bank (17 seen, 482 expected), Atomicwork (6/21), Boomi (3/18), MoEngage (3/15), Vector Consulting (2/7). Either the listing is cut short or the company shrank and the old count never resets.
 
-| Signal | Value |
-|---|---|
-| Last `job_source_runs` row | `2026-09-09 07:29 UTC`, status `complete` (784 complete + 11 partial ever) |
-| `max(jobs.ingested_at)` | `2026-09-17 17:35` — **1 job** ingested in the 9 days since (extension/saved-job path, not the scraper) |
-| Jobs retired 2026-09-13 → 09-18 | **2,715** (760 · 16 · 74 · 1,353 · 501 · 31) |
-| True_Yodha listing verifier | healthy: 31,380 checks on 09-16, 10,960 on 09-17 |
-
-So the verifier is working as designed on inventory that nothing is refilling. Every day it retires dead listings and nothing replaces them.
-
-**What the local logs show (`logs/`):**
-
-- Last complete run: `20260909_014305_807194` — processed 266 · skipped 49 · saved **32,454** (`logs/diagnosis_20260909_014305_807194.md`).
-- Since then, four runs started: `run_2026_09_16_144854_*`, `run_2026_09_16_145000_*`, `run_2026_09_17_115832_*`, `run_2026_09_17_115931_*`.
-- **Each is exactly 322 lines.** Each logs `Scope: india`, `Portals to process: 319`, lists every portal, then stops. There is no error, no traceback, no `saved N`, and no summary. Each pair started ~1 minute apart, so the automation looks like it retried once.
-- A `source_matching_facts_*.json` was written next to each run.
-
-**Root cause (investigated 2026-09-30) — the "stalled runs" were never polls:**
-
-- Those logs end exactly at `main.py`'s `if args.dry_run: return`. None wrote a `checkpoint_*.json` (a real run always does), and every `source_matching_facts_*.json` beside them is a test fixture (`run_date 2026_08_07`, 1 file, 1 job). They are dry-run/test output leaking into the real `logs/` folder — which is what made this look like a crash.
-- The last real poll (09-09) scraped 32,454 and then died on `LM Studio is not running`. Its logs point at `/Users/incognito/firecrawl_Supabase`, which was removed in the 09-15 repo split. The Codex automation `daily-trusted-career-poll` (`~/.codex/automations/`) has been **`PAUSED` since 2026-07-14**; later polls were started by hand. Its prompt is also stale: dead `firecrawl_Supabase` path, `--company-cap 2000`, "exactly two enrichment workers" (the one-worker lock rejects the second), and a hard gate that refuses to scrape while any enrichment row is pending. That gate starves publication, because local enrichment rarely empties the queue. A corrected config (new path, launches `daily_cycle.py` detached, reports a freshness ALERT after 36h of silence, no enrichment gate) was prepared 2026-09-30; applying it needs the owner, since Codex config is outside this repo. It fires only while the Codex app is open.
-- Recovery 2026-09-30: Stripe canary green from the new path (42 published, Stage A accepted), then a full `daily_cycle.py` launched from this repo under `caffeinate -i`. Docker is not needed: only 6 JS-only portals route to Firecrawl, and they skip.
-- Recovery result: 35,440 jobs published, 7,600 aged out, Stage A accepted. The run also exposed failures that are now fixed and tested (all on branch `fix/first-seen-is-discovery-not-last-crawl`):
-  - The Mac slept mid-run (`caffeinate -i` does not stop a lid close). On each dark wake DNS was down, so 20 Oracle/SAP companies were recorded empty in milliseconds. `network_guard.py` now pauses the run while the network is down and retries a company that failed during the outage. The 20 were re-published by hand.
-  - A page that fails after page 1 used to return what it had as success. The lifecycle counts anything above 25% coverage as complete, and one complete miss demotes a listing, so EY India Experienced published 1,300 of 2,523 and demoted 1,129 jobs. Twelve providers now raise `PartialSnapshot`; transport failures only, a 4xx still ends the list. EY was re-published (2,503).
-  - `--company` matched folders by raw substring, which broke every multi-word company. It now matches `company_slug` exactly.
-  - Post-publish DB contention (analytics refresh, Stage A, True_Yodha unload, concurrent importers) hit PostgREST's 8s statement timeout. The embedding worker now backs off and shrinks its batch, which matters because each vector is an insert into a 97 MB HNSW index. Lifecycle UPDATEs now split and retry. Before this, a lifecycle timeout left half-written rows: active but still marked closed.
-  - Install Scrapling's fetchers (`pip install -r scraper/requirements-scrapling.txt`). Without `curl_cffi`, every opaque portal silently fell through to the Firecrawl Docker stack, which no longer runs.
-- Capacity: local gemma-3-4b enriches about 5 jobs a minute, so a 17k backlog takes about 2.5 days. Embeddings run first because the one-worker lock would otherwise park them behind enrichment.
-- Fixed 2026-09-30 so the next incident can't hide the same way: `main.py --dry-run` now ends its log with `DRY RUN — planned N portals; nothing scraped or saved.`, and `tests/conftest.py` redirects `source_matching_facts.LOG_DIR` to a temp dir for every test.
-
-**Decisions this unblocks (for Shivam):**
-
-- "Clock stays on this laptop" is now a proven single point of failure: 9 days of silence. Moving the schedule to Railway (already listed as the "optional always-on upgrade") should be decided after step 1 says whether the laptop is the cause.
-- The detection side lives in True_Yodha: an alert when `max(ingested_at)` or the last `job_source_runs.started_at` goes stale. True_Yodha owns that. This repo only needs to keep writing `job_source_runs` at the start and end of every run.
-
-**Second finding for this repo — blank `seniority_level` is per adapter (measured over the live corpus, 2026-09-18):**
-
-12,885 of 49,310 active jobs (26%) have no `seniority_level`; 11,256 of those are `enrichment_status='complete'`. The gaps are concentrated in a few adapters:
-
-| Platform | Active | Blank | % |
-|---|---|---|---|
-| RippleHire | 12,815 | 5,238 | 40.9 |
-| TaleoV1 | 2,961 | 1,309 | 44.2 |
-| Custom | 1,842 | 758 | 41.2 |
-| CognizantXML | 913 | 513 | 56.2 |
-| SmartRecruiters | 756 | 385 | 50.9 |
-| Oracle | 6,002 | 1,428 | 23.8 |
-| Workday | 7,557 | 1,132 | 15.0 |
-| DeloitteUSI | 1,443 | 14 | 1.0 |
-
-The data can't recover the gap downstream: 77% of the blank rows have no level word in the title, and only 20 have `min_years_experience`. **Checked 2026-09-30: the forward normalizer does not close it.** Rows published on 09-09 are still blank at RippleHire 31%, TaleoV1 44%, Custom 41%, SmartRecruiters 46%, CognizantXML 43%. Most blank titles carry no level evidence (`Branch:Teller - Rural`, `Laravel Developer`), so NULL is truthful there. HCL `L1/L3` title suffixes were deliberately **not** mapped: in IT services they usually mean support tier, not seniority.
-
-**Fixed in `job_seniority.py` 2026-09-30 (forward-only, tested against the whole 09-09 corpus, 42,703 jobs):**
-- Labelled experience (`Experience: 8-10 Years`, `Exp - 10 - 15 years`, `Experience Tenure : 3-5 Yrs`, `Work Experience (Range of years): 10-12 Years`), `year(s)`, and `6 years to 10 years` now parse. That fills 499 blank levels. Each of the 19 level-change types was checked against its source sentence.
-- The old parser misread `Minimum 10to 12 years` as a 12-year minimum and `7 Years to 10 Years` as a 10-year minimum; both now parse correctly.
-- Normalization is now idempotent. `source_matching_facts` re-runs it on writer-stamped rows, and the canonical `mid`/`executive` matched no signal, so provider-only levels were erased on that second pass.
-- When bounds from different sentences conflict (min 5, max 2), the maximum is dropped. True_Yodha shipped a read-side mitigation (`63f86108`): the Career Ops ranking pool now admits unreadable-level jobs for the brain to judge. Browse still excludes them, so this gap still hides about a quarter of the corpus from browse.
-
-**Also seen in the same audit (True_Yodha side, for context only):** Oracle "Financial Analyst **4** Corp FP&A" is tagged `entry`, and Accenture "Record to Report Ops Associate" is tagged `entry` while its own JD says "1-3 years". Worth a sample check of `job_seniority.py` against Oracle and Workday titles that carry a numeric grade.
-
-### 0 — Next: full-scope source publish
-
-Stripe `--company` canary is green on the source snapshot writer (2026-09-08 re-run of run date `2026_09_07`: summaries survived, Stage A accepted). A full-scope importer without `--company` will close every active job with `last_seen` older than 30 days; True_Yodha unloads those rows one hour later after writing `job_archive_v1` files. Pin `--run-date` to the scrape folder. Clock stays on this laptop.
+**9. Housekeeping.** 11 worktrees besides the main checkout, and about 20 merged branches on GitHub, are finished with. `docs/refresh-stale-docs-20261026` and `claude/blissful-mclean-a9f285` hold unmerged doc edits: keep what is still true, then drop them. `HANDOVER.md` is the June snapshot. The Codex automation `daily-trusted-career-poll` is still ACTIVE although Railway took over; the owner should pause it.
 
 ### 1 — Parked portals (no durable route)
 
@@ -594,7 +538,7 @@ Stripe `--company` canary is green on the source snapshot writer (2026-09-08 re-
 | Avendus Capital | https://avendus.darwinbox.in/ms/candidatev2/main/careers/allJobs | Darwinbox ATS confirmed, but listing requests still require fresh Cloudflare/session cookies. Revisit only if a cookie-free endpoint or renewable browser bootstrap is captured. |
 | IndusInd Bank | https://app1100.workline.hr/careers/ | Workline ATS confirmed, but its public JSON method returns `not authorized`, unlike SBI MF. Revisit with a browser XHR capture that produces a repeatable token flow. |
 | Uber | https://www.uber.com/careers/list/ | Firecrawl map returned a stale detail URL that now resolves to Uber's not-found page; no current listing API fingerprint. |
-| Darwinbox boards (Mahindra Logistics, Zepto, NSE, ClearTax, Credila) | `https://{tenant}.darwinbox.in` | Checked 2026-12-22: the listing API answered 403 from Cloudflare for the four tenants tried (Zepto, NSE, ClearTax, Credila), so the cookie-free read in PR #23 (left open) does not hold today. Not bypassed. In a browser Mahindra Logistics shows 27 jobs and Zepto 0. |
+| Darwinbox boards (Mahindra Logistics, Zepto, NSE, IIFL, ClearTax, Credila) | `https://{tenant}.darwinbox.in` | On 2026-12-22 and 12-23 the listing API answered 403 from Cloudflare on every try, 10 of 10 on the 23rd. Not bypassed. PR #23 (read without browser cookies, worked on 2026-11-09) was closed for this; its branch `feat/darwinbox-cookie-free` is kept. Reopen it if a plain request answers 200 again. |
 
 ### 2 — 10k company scale-out (engine BUILT 2026-06-13; execution left)
 
@@ -606,9 +550,9 @@ The `scraper/discovery/` engine works; only repeated execution + one gate remain
 - **2c — Run + promote at scale.** `python discovery/harvest_boards.py` → review `harvest_promote.md` → promote product-company India boards. For Ashby, also add `ats_overrides`+`endpoint_overrides` entries in `portal_reader.py` (Ashby is name-hardcoded). Consider an `apply_harvest.py` to auto-append correctly-formatted rows to KNOWN_PORTALS instead of hand-edits.
 - **Reality:** college-seed path (`phase0_discover.py` + `resolve_ats.py`) is credit-bound + diminishing (~18 net-new per ~1,150 seed); the board-directory harvest (2a–2c) is the actual 10k lever.
 
-### 4 — Upskilling question-bank pipeline (pilot implemented 2026-06-11; population pending — OWNED BY CODEX as of 2026-06-13)
+### 4 — Upskilling question-bank pipeline (populated: 1,179 active questions, 26 skills, 2026-12-23 — owned by Codex)
 
-Feed the Practice→Upskilling MCQ ladder. The True_Yodha side is **BUILT** (backend serves/grades sets, frontend ladder/quiz/results + job-gap calibration) but reads from an **empty** `skill_questions` table — until this pipeline fills it, the Upskilling home shows a "ladder on the way" empty state. PRD: `True_Yodha/docs/PRD_practice_upskilling_skillgap.md` §4.2 + §6. Migration `True_Yodha/database/migrations/20260609_upskilling_quiz_bank.sql` already applied (shared Supabase `gipvxuugajkugntwkeiz`).
+Feed the Practice→Upskilling MCQ ladder. The True_Yodha side is **BUILT** (backend serves/grades sets, frontend ladder/quiz/results + job-gap calibration) and reads from `skill_questions`. What is left: levels still held in `review`, and skills with fewer than 10 active questions at a level. PRD: `True_Yodha/docs/PRD_practice_upskilling_skillgap.md` §4.2 + §6. Migration `True_Yodha/database/migrations/20260609_upskilling_quiz_bank.sql` already applied (shared Supabase `gipvxuugajkugntwkeiz`).
 
 **Implemented hybrid ingest → LLM-clean → verify → publish pipeline:**
 

@@ -1,6 +1,6 @@
 # Railway: weekly source poll
 
-Decided 2026-10-03 (CLAUDE.md, PENDING WORK → 00a). Railway runs the
+Decided 2026-10-03 (record: `RUN_HISTORY.md`, "Moved from CLAUDE.md on 2026-12-23"). Railway runs the
 scrape → resolve → publish **once a week, Monday 01:00 IST** (weekly since
 2026-12-01; it ran daily before that). The laptop only runs inference
 (embeddings and enrichment) through its hourly launchd agent. Publication no
