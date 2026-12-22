@@ -1,13 +1,16 @@
 from __future__ import annotations
-from job_cap import job_limit
 
 import logging
+import re
 from urllib.parse import quote
 
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers.base import ProviderResult, ScrapeReason
+from job_cap import job_limit
+from providers._description_reuse import DescriptionReuse, Posting, Read
+from providers._paginate import Page, paginate
+from providers.base import PartialSnapshot, ProviderResult, ScrapeReason
 from schema import Portal
 from utils import is_india, strip_html
 
@@ -22,12 +25,31 @@ _HEADERS = {
     "Content-Type": "application/json",
 }
 
+# The most the listing returns at once. Pages can hold 99 of 100 mid-list, so a
+# short page is not the end.
+_PAGE_SIZE = 100
+# "descriprion" is PeopleStrong's own spelling; spelled correctly, the answer
+# comes back without the description.
+_DETAIL_PARTS = "basic,descriprion,skill,qualification"
+
+# Bump when the text this provider extracts changes, so cached descriptions
+# from an older parser are read again (providers/_description_reuse.py).
+DESCRIPTION_PARSER = "peoplestrong/2"
+_MAX_REFUSED_READS = 5
+
+_YEARS_RE = re.compile(r"(\d+)\s*-\s*(\d+)\s*year", re.IGNORECASE)
+
 
 def _base_url(portal: Portal) -> str:
     return (portal.get("endpoint") or "").strip().rstrip("/")
 
 
 def _location(item: dict) -> str:
+    """"India>Maharashtra>Mumbai>Matunga>Lodha Divino>Project Office" -> "Mumbai, Maharashtra, India".
+
+    Levels below the city name offices and project sites. The country has to
+    stay in the text: a job without one is left out of matching.
+    """
     hierarchy = str(
         item.get("locationHierarchyComplete")
         or item.get("locationHierarchy")
@@ -35,7 +57,18 @@ def _location(item: dict) -> str:
         or ""
     ).strip()
     parts = [part.strip() for part in hierarchy.split(">") if part.strip()]
-    return parts[-1] if parts else hierarchy
+    return ", ".join(reversed(parts[:3])) if len(parts) > 1 else hierarchy
+
+
+def _years(item: dict) -> tuple[int | None, int | None]:
+    match = _YEARS_RE.search(str(item.get("expRange") or ""))
+    return (int(match.group(1)), int(match.group(2))) if match else (None, None)
+
+
+def _skill_text(item: dict) -> str:
+    skills = item.get("skills") if isinstance(item.get("skills"), dict) else {}
+    names = [*(skills.get("mustTohave") or []), *(skills.get("goodtohave") or [])]
+    return "\n".join(str(name).strip() for name in names if name)
 
 
 def parse_peoplestrong_listing_payload(payload: dict, portal: Portal) -> list[dict]:
@@ -55,8 +88,7 @@ def parse_peoplestrong_listing_payload(payload: dict, portal: Portal) -> list[di
         if not title or not job_id or job_id in seen:
             continue
         seen.add(job_id)
-        skills = item.get("skills") if isinstance(item.get("skills"), dict) else {}
-        skill_text = list(skills.get("mustTohave") or []) + list(skills.get("goodtohave") or [])
+        min_years, max_years = _years(item)
         out.append({
             "job_id": job_id,
             "title": title,
@@ -65,9 +97,11 @@ def parse_peoplestrong_listing_payload(payload: dict, portal: Portal) -> list[di
                 f"{_base_url(portal)}/api/cp/rest/altone/cp/jobs/v1"
             ),
             "business_unit": item.get("organizationUnit"),
-            "raw_jd_text": "\n".join(str(skill) for skill in skill_text if skill),
+            "raw_jd_text": _skill_text(item),
             "location_city": _location(item),
             "date_posted": item.get("jobPostedDate"),
+            "min_years_experience": min_years,
+            "max_years_experience": max_years,
             "source_platform": "PeopleStrong",
             "industry": portal.get("industry", ""),
             "_job_code": item.get("jobCode"),
@@ -75,25 +109,53 @@ def parse_peoplestrong_listing_payload(payload: dict, portal: Portal) -> list[di
     return out
 
 
+def parse_peoplestrong_detail(payload: dict) -> str:
+    """The job's description with its qualifications.
+
+    The same answer names the recruiter; nothing about them is read.
+    """
+    detail = payload.get("response") if isinstance(payload, dict) else None
+    if not isinstance(detail, dict):
+        return ""
+    body = strip_html(str(detail.get("jobDescription") or "")).strip()
+    if not body:
+        return ""
+    wanted = [str(q).strip() for q in detail.get("qualifications") or [] if str(q).strip()]
+    return f"{body}\n\nQualifications: {', '.join(wanted)}" if wanted else body
+
+
 def _detail_api_url(portal: Portal, job: dict) -> str:
     job_code = str(job.get("_job_code") or job.get("job_id") or "").replace("/", "_")
     return (
         f"{_base_url(portal)}/api/cp/rest/altone/cp/job/"
-        f"{quote(job_code)}/v2?part=basic&isReqId=false"
+        f"{quote(job_code)}/v2?part={_DETAIL_PARTS}&isReqId=false"
     )
 
 
-def _merge_basic_detail(job: dict, payload: dict) -> None:
-    detail = payload.get("response", {}) if isinstance(payload, dict) else {}
-    if not isinstance(detail, dict):
-        return
-    job["title"] = str(detail.get("jobTitle") or job.get("title") or "").strip()
-    job["business_unit"] = detail.get("departmentHierarchy") or job.get("business_unit")
-    job["location_city"] = _location(detail) or job.get("location_city")
-    job["date_posted"] = detail.get("CandidatePortalStartDate") or job.get("date_posted")
-    role = strip_html(str(detail.get("jobRole") or ""))
-    if role and len(job.get("raw_jd_text", "")) < 80:
-        job["raw_jd_text"] = "\n".join(p for p in [role, job.get("raw_jd_text", "")] if p)
+def _read_detail(portal: Portal, job: dict) -> Read:
+    try:
+        response = requests.get(_detail_api_url(portal, job), headers=_HEADERS, timeout=REQUEST_TIMEOUT)
+        if response.status_code != 200:
+            return Read.failed(f"HTTP {response.status_code}")
+        return Read.text(parse_peoplestrong_detail(response.json()))
+    except (requests.RequestException, ValueError) as exc:
+        return Read.failed(type(exc).__name__)
+
+
+def _listing_page(portal: Portal, offset: int) -> Page:
+    response = requests.post(
+        f"{_base_url(portal)}/api/cp/rest/altone/cp/jobs/v1?offset={offset}&limit={_PAGE_SIZE}",
+        headers=_HEADERS,
+        json={},
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    items = payload.get("response") if isinstance(payload, dict) else None
+    total = payload.get("totalRecords") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("the listing answered without jobs")
+    return Page(items=items, total=total if isinstance(total, int) else None)
 
 
 class PeopleStrongProvider:
@@ -106,60 +168,41 @@ class PeopleStrongProvider:
         max_jobs: int | None = None,
         validate_mode: bool = False,
     ) -> ProviderResult:
-        base = _base_url(portal)
-        if not base.startswith("http"):
+        if not _base_url(portal).startswith("http"):
             return ProviderResult.error(ScrapeReason.CONFIG_ERROR, "bad_endpoint")
         limit = job_limit(max_jobs)
-        listing_url = f"{base}/api/cp/rest/altone/cp/jobs/v1?offset=0&limit={limit}"
+        jobs: list[dict] = []
+        seen: set[str] = set()
         try:
-            response = requests.post(
-                listing_url,
-                headers=_HEADERS,
-                json={},
-                timeout=REQUEST_TIMEOUT,
-            )
-            response.raise_for_status()
-            jobs = parse_peoplestrong_listing_payload(response.json(), portal)
-        except requests.Timeout as exc:
-            return ProviderResult.error(ScrapeReason.TIMEOUT, str(exc))
-        except Exception as exc:
+            for items in paginate(lambda offset: _listing_page(portal, offset), step=_PAGE_SIZE):
+                for job in parse_peoplestrong_listing_payload({"response": items}, portal):
+                    if job["job_id"] not in seen:
+                        seen.add(job["job_id"])
+                        jobs.append(job)
+                if len(jobs) >= limit:
+                    break
+        except (requests.RequestException, ValueError) as exc:
             _log.warning("    [PeopleStrong] listing failed for %s: %s", portal.get("company"), exc)
-            return ProviderResult.error(ScrapeReason.API_BLOCKED, str(exc))
+            if jobs:
+                raise PartialSnapshot(jobs, f"listing stopped after {len(jobs)} jobs: {exc}") from exc
+            reason = ScrapeReason.TIMEOUT if isinstance(exc, requests.Timeout) else ScrapeReason.API_BLOCKED
+            return ProviderResult.error(reason, str(exc))
+        jobs = jobs[:limit]
 
-        if max_jobs:
-            jobs = jobs[:max_jobs]
-        for job in jobs:
-            try:
-                detail = requests.get(
-                    _detail_api_url(portal, job),
-                    headers=_HEADERS,
-                    timeout=REQUEST_TIMEOUT,
-                )
-                if detail.status_code == 200:
-                    _merge_basic_detail(job, detail.json())
-            except requests.RequestException:
-                pass
+        reuse = DescriptionReuse.load(
+            portal["company"],
+            parser=DESCRIPTION_PARSER,
+            platform="PeopleStrong",
+            lookback=3,
+            max_consecutive_failures=_MAX_REFUSED_READS,
+        )
+        postings = [Posting(job["job_id"], job["title"], job["location_city"], ref=job) for job in jobs]
+        found = reuse.describe_all(postings, read=lambda posting: _read_detail(portal, posting.ref))
+        for job, description in zip(jobs, found):
+            # With no description, the listing's skill names are all there is.
+            job["raw_jd_text"] = description.text or job["raw_jd_text"]
+            job["description_source"] = description.source
+            job["description_parser"] = DESCRIPTION_PARSER
             job.pop("_job_code", None)
-
-        if not validate_mode:
-            render_jobs = [
-                job
-                for job in jobs
-                if job.get("job_url") and len(job.get("raw_jd_text", "")) < 120
-            ]
-            if render_jobs:
-                try:
-                    import firecrawl_client as fc
-
-                    urls = [job["job_url"] for job in render_jobs]
-                    pages = fc.batch_scrape(urls)
-                    missing = [url for url in urls if not pages.get(url)]
-                    if missing:
-                        pages.update(fc.cloud_batch_scrape(missing))
-                    for job in render_jobs:
-                        markdown = pages.get(job["job_url"], "")
-                        if markdown:
-                            job["raw_jd_text"] = strip_html(markdown)
-                except Exception as exc:
-                    _log.debug("    [PeopleStrong] detail render failed: %s", exc)
+        reuse.log_summary(portal["company"])
         return ProviderResult.success(jobs)

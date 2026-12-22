@@ -81,9 +81,50 @@ def _build_listing_url(base_url: str, startrow: int) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q, doseq=True), parts.fragment))
 
 
+_TILE_LOCATION_LABEL_RE = re.compile(r"location|city|state|country|region", re.IGNORECASE)
+
+
+# "Results <b>1 – 10</b> of <b>573</b>"
+_TOTAL_RE = re.compile(r"<b>\s*[\d,]+\s*(?:–|-|&ndash;)\s*[\d,]+\s*</b>\s*of\s*<b>\s*([\d,]+)\s*</b>")
+
+
+def _extract_tile_rows(soup: BeautifulSoup) -> list[dict]:
+    """Career Site Builder tile layout: ``ul#job-tile-list li.job-tile``.
+
+    Each tile repeats desktop/tablet/mobile copies, so only the desktop
+    sections are read. Location fields are tenant-numbered customfields
+    (Cipla: customfield4=Country, 3=State, 2=Location), so pick them by label.
+    """
+    out: list[dict] = []
+    seen_href: set[str] = set()
+    for tile in soup.select("ul#job-tile-list li.job-tile"):
+        a = tile.select_one("a.jobTitle-link")
+        href = ((a.get("href") if a else "") or tile.get("data-url") or "").strip()
+        if not href or href in seen_href:
+            continue
+        seen_href.add(href)
+        parts: list[str] = []
+        for label in tile.select('[id*="-desktop-section-"][id$="-label"]'):
+            if not _TILE_LOCATION_LABEL_RE.search(label.get_text(" ", strip=True)):
+                continue
+            value = tile.find(id=label["id"][: -len("-label")] + "-value")
+            text = strip_html(_unescape(value.get_text(" ", strip=True))) if value else ""
+            if text and text not in parts:
+                parts.append(text)
+        out.append({
+            "href": href,
+            "title": strip_html(_unescape(a.get_text(" ", strip=True))) if a else "",
+            "listing_location": ", ".join(parts),
+            "business_unit": "",
+        })
+    return out
+
+
 def _extract_rows(list_html: str) -> list[dict]:
     soup = BeautifulSoup(list_html, "html.parser")
     rows = soup.select("table#searchresults tbody tr.data-row")
+    if not rows:
+        return _extract_tile_rows(soup)
 
     out: list[dict] = []
     seen_href: set[str] = set()
@@ -121,7 +162,6 @@ def _extract_detail(session: requests.Session, detail_url: str, fallback_title: 
         "title": fallback_title,
         "job_id": "",
         "location": fallback_loc or "India",
-        "apply_url": detail_url,
         "raw_jd_text": "",
         "date_posted": "",
     }
@@ -162,11 +202,6 @@ def _extract_detail(session: requests.Session, detail_url: str, fallback_title: 
     if d:
         out["date_posted"] = strip_html(_unescape(d.get_text(" ", strip=True)))
 
-    # Apply URL
-    apply = soup.select_one("a.dialogApplyBtn.apply[href]")
-    if apply:
-        out["apply_url"] = urljoin(detail_url, apply.get("href") or "")
-
     # Full JD
     jd = soup.select_one('[data-careersite-propertyid="description"]') or soup.select_one('[itemprop="description"]')
     if jd:
@@ -192,9 +227,9 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
     jobs: list[dict] = []
     seen_ids: set[str] = set()
     seen_detail_urls: set[str] = set()
+    seen_listed: set[str] = set()
 
     startrow = 0
-    page_size_hint = 25
     max_pages = 1000
     page = 0
 
@@ -218,10 +253,10 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
             break
 
         rows = _extract_rows(list_html)
-        if not rows:
+        if not any(urljoin(endpoint, row["href"]) not in seen_listed for row in rows):
             break
+        seen_listed.update(urljoin(endpoint, row["href"]) for row in rows)
 
-        new_on_page = 0
         for row in rows:
             # Fast path: for India-only runs, skip obvious non-India rows before
             # expensive per-job detail fetch.
@@ -239,7 +274,6 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
             title = (detail.get("title") or row["title"]).strip()
             loc = (row.get("listing_location") or detail.get("location") or "India").strip()
             raw_jd = (detail.get("raw_jd_text") or "").strip()
-            apply_url = (detail.get("apply_url") or detail_url).strip()
 
             if india_only:
                 loc_check = f"{loc} {detail.get('location','')}"
@@ -259,7 +293,10 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
                 {
                     "job_id": jid,
                     "title": title,
-                    "job_url": apply_url,
+                    # The job page, not its Apply button's href: a script on this
+                    # page drives /talentcommunity/apply/{id}/. Opened on its own
+                    # that link 301s to the site root for every posting.
+                    "job_url": detail_url,
                     "source_api_url": listing_url,
                     "business_unit": row.get("business_unit", ""),
                     "raw_jd_text": raw_jd,
@@ -269,14 +306,15 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
                     "industry": industry,
                 }
             )
-            new_on_page += 1
             if len(jobs) >= cap:
                 break
 
-        # End conditions
-        if new_on_page == 0 or len(rows) < page_size_hint:
+        # Boards show 10, 20, 25 or 50 jobs a page, so only the board's own
+        # count, or a page with nothing new, says where the list ends.
+        startrow += len(rows)
+        total = _TOTAL_RE.search(list_html)
+        if total and startrow >= int(total.group(1).replace(",", "")):
             break
-        startrow += page_size_hint
 
     _log.info(f"    {len(jobs)} jobs via SAP Jobs2Web HTML ({company})")
     return jobs

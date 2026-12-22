@@ -125,6 +125,8 @@ def test_direct_endpoint_routes() -> None:
         "NPCI": "zoho_recruit",
         "Juspay": "juspay_astro",
         "Waaree Group": "waaree_static",
+        "Reliance Industries": "reliance_careers",
+        "Reliance Jio": "reliance_careers",
         "Whatfix": "trakstar",
         "Sanas": "rippling",
         "Premji Invest": "zoho_recruit",
@@ -145,12 +147,24 @@ def test_direct_endpoint_routes() -> None:
         "H&M": "smartrecruiters",
         "Tekion": "ashby",
         "TVS Next": "keka",
+        "Awfis": "keka",
+        "Cipla": "sap_jobs2web_html",
+        "IDFC FIRST Bank": "phenom_ssr",
         "Coforge": "zwayam",
         "Amdocs": "pcsx",
         "S&P Global": "jibe",
         "Elevation Capital": "workable",
         "Yubi": "yubi_careers",
         "Mastercard": "phenom_ssr",
+        "DHL": "phenom_ssr",
+        "Blue Dart": "phenom_ssr",
+        "Walmart": "workday",
+        "PwC India": "workday",
+        "Mahindra Group": "sap_jobs2web_html",
+        "Larsen & Toubro": "peoplestrong",
+        "Flipkart": "turbohire",
+        "Navi Technologies": "turbohire",
+        "Marico": "sensehq",
     }
     for company, ats in expected.items():
         portal = _portal(company)
@@ -160,8 +174,23 @@ def test_direct_endpoint_routes() -> None:
     check("Mastercard India query", "qcountry=India" in _portal("Mastercard")["endpoint"])
 
 
+def test_shared_phenom_boards_are_split_by_employer() -> None:
+    # DHL's board also carries Blue Dart; Oliver Wyman hires on Marsh's.
+    blue_dart = _portal("Blue Dart")["phenom_fields"]
+    check("Blue Dart facet", blue_dart["jobCompany"] == ["Blue Dart Express Limited"])
+    check("DHL leaves Blue Dart out", _portal("DHL")["phenom_exclude_fields"] == blue_dart)
+    check("Oliver Wyman facet", _portal("Oliver Wyman")["phenom_fields"]["business"] == ["Oliver Wyman"])
+
+
+def test_each_company_has_one_active_route() -> None:
+    companies = [p["company"] for p in parse_portals()]
+    check("no duplicate companies", len(companies) == len(set(companies)))
+
+
 def main() -> None:
     test_direct_endpoint_routes()
+    test_shared_phenom_boards_are_split_by_employer()
+    test_each_company_has_one_active_route()
     print("All direct endpoint routing tests passed.")
 
 

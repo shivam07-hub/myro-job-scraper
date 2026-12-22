@@ -79,7 +79,10 @@ class Portal(TypedDict, total=False):
     # Talent500-specific
     talent500_company_slug: str
 
-    # Phenom-specific (no extra fields beyond endpoint)
+    # Phenom SSR-specific: only for a board several employers share. Facet
+    # filters for the listing, and facet filters whose jobs are left out of it.
+    phenom_fields:         dict[str, list[str]]
+    phenom_exclude_fields: dict[str, list[str]]
 
 # Ordered canonical field list — the schema of the written jobs.json / jobs.csv.
 # Mirrors the Supabase `jobs` table columns EXCEPT JSON-only enrichment fields:

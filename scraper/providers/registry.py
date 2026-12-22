@@ -58,6 +58,8 @@ from providers.zoho_recruit import ZohoRecruitProvider
 from providers.msci_algolia import MsciAlgoliaProvider
 from providers.meta_graphql import MetaGraphQLProvider
 from providers.peoplestrong import PeopleStrongProvider
+from providers.sensehq import SenseHQProvider
+from providers.turbohire import TurboHireProvider
 from providers.ubs_brassring import UBSBrassRingProvider
 from providers.virtusa_firecrawl import VirtusaFirecrawlProvider
 from providers.workline import WorklineProvider
@@ -66,6 +68,7 @@ from providers.keka import KekaProvider
 from providers.jibe import JibeProvider
 from providers.workable import WorkableProvider
 from providers.yubi_careers import YubiCareersProvider
+from providers.reliance_careers import RelianceCareersProvider
 
 _FIRECRAWL_PROVIDER = FirecrawlJSProvider()
 _GENERIC_PROVIDER = GenericJSONProvider()
@@ -122,6 +125,8 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "msci_algolia": MsciAlgoliaProvider(),
     "meta_graphql": MetaGraphQLProvider(),
     "peoplestrong": PeopleStrongProvider(),
+    "sensehq": SenseHQProvider(),
+    "turbohire": TurboHireProvider(),
     "ubs_brassring": UBSBrassRingProvider(),
     "virtusa_firecrawl": VirtusaFirecrawlProvider(),
     "workline": WorklineProvider(),
@@ -130,6 +135,7 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "jibe": JibeProvider(),
     "workable": WorkableProvider(),
     "yubi_careers": YubiCareersProvider(),
+    "reliance_careers": RelianceCareersProvider(),
 }
 
 

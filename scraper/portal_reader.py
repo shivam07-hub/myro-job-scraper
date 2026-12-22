@@ -165,6 +165,12 @@ def _section_portals(header: str, lines: list[str]) -> list[dict]:
         return _phenom_api(rows, india_only=True)
     if 'PINPOINT' in h:
         return _pinpoint(rows)
+    if 'PEOPLESTRONG' in h:
+        return _hosted_board(rows, 'peoplestrong')
+    if 'TURBOHIRE' in h:
+        return _hosted_board(rows, 'turbohire')
+    if 'SENSEHQ' in h:
+        return _hosted_board(rows, 'sensehq')
     # Industry-organised sections (CONSULTING, BFSI, CONGLOMERATES, CONSUMER, IT, RETAIL, etc.)
     # and the catch-all OTHER section — all use the same _other() parser (Careers URL + Status).
     # These sections don't have reliable India-only filters, so india_only=False: we capture
@@ -423,7 +429,12 @@ def _custom(rows) -> list[Portal]:
         "Pebl": "ashby",
         "SentiLink": "ashby",
         "Waaree Group": "waaree_static",
+        # RIL, Jio and New Energy share one ASP.NET careers platform.
+        "Reliance Industries": "reliance_careers",
+        "Reliance Jio": "reliance_careers",
+        "Reliance New Energy": "reliance_careers",
         "TVS Next": "keka",
+        "Awfis": "keka",
         "S&P Global": "jibe",
         "Elevation Capital": "workable",
         "Yubi": "yubi_careers",
@@ -449,6 +460,7 @@ def _custom(rows) -> list[Portal]:
         "Pebl": "https://api.ashbyhq.com/posting-api/job-board/pebl",
         "SentiLink": "https://api.ashbyhq.com/posting-api/job-board/sentilink",
         "TVS Next": "https://tvsnext.keka.com/careers/api/jobs/default/active",
+        "Awfis": "https://awfis.keka.com/careers/api/jobs/default/active",
         "S&P Global": "https://careers.spglobal.com/api/jobs",
         "Elevation Capital": "https://apply.workable.com/elevation-capital-3/",
         "Yubi": "https://go-yubi.com/careers",
@@ -514,6 +526,9 @@ _SAP_ATS_OVERRIDES: dict[str, str] = {
     "Tata Consumer Products": "sap_jobs2web_html",
     "Sun Pharma": "sap_jobs2web_html",
     "Syngene": "sap_jobs2web_html",
+    # Career Site Builder tile layout (ul#job-tile-list), not the results table.
+    "Cipla": "sap_jobs2web_html",
+    "Mahindra Group": "sap_jobs2web_html",
 }
 
 _SAP_ENDPOINT_OVERRIDES: dict[str, str] = {
@@ -701,7 +716,6 @@ _ATS_OVERRIDES: dict[str, str] = {
     'Sanas': 'rippling',
     'Premji Invest': 'zoho_recruit',
     'SBI Mutual Fund': 'workline',
-    'Lodha Group': 'peoplestrong',
     'UBS': 'ubs_brassring',
     'BDO India': 'bdo_firecrawl',
     'Simon-Kucher & Partners': 'cornerstone',
@@ -743,8 +757,6 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
     "Premji Invest": "https://premjiinvest.zohorecruit.in/jobs/Careers",
     # SBI Mutual Fund: Workline public JSON method plus server-rendered detail pages.
     "SBI Mutual Fund": "https://app1397.workline.hr/Cportal/GeneralOpening.aspx",
-    # Lodha: PeopleStrong public listing API is rooted at this candidate portal.
-    "Lodha Group": "https://lodhacareers.peoplestrong.com",
     # UBS: BrassRing bootstrap page provides the anti-CSRF/session values needed
     # for the public India-filtered PowerSearchJobs JSON request.
     "UBS": (
@@ -801,7 +813,6 @@ _INDIA_ONLY_OVERRIDES: dict[str, bool] = {
     "Sanas": True,
     "Premji Invest": True,
     "SBI Mutual Fund": True,
-    "Lodha Group": True,
     "UBS": True,
     "BDO India": True,
     "Simon-Kucher & Partners": True,
@@ -863,6 +874,16 @@ def _lever(rows) -> list[Portal]:
     return out
 
 
+# Phenom boards several employers share: which of the board's jobs are this company's.
+_DHL_BOARD = "https://careers.dhl.com/global/en/search-results"
+_BLUE_DART_JOBS = {"country": ["India"], "jobCompany": ["Blue Dart Express Limited"]}
+_PHENOM_SSR_FILTERS: dict[str, dict] = {
+    "Oliver Wyman": {"phenom_fields": {"country": ["India"], "business": ["Oliver Wyman"]}},
+    "Blue Dart": {"phenom_fields": _BLUE_DART_JOBS},
+    "DHL": {"phenom_exclude_fields": _BLUE_DART_JOBS},
+}
+
+
 def _phenom_api(rows, india_only: bool = True) -> list[Portal]:
     """Phenom REST API companies — paginated JSON with full JDs."""
     phenom_ssr_overrides: dict[str, str] = {
@@ -874,6 +895,9 @@ def _phenom_api(rows, india_only: bool = True) -> list[Portal]:
         "Godrej Consumer Products": "https://careers.godrejindustries.com/in/en/search-results?qcountry=India",
         "Philip Morris International": "https://join.pmicareers.com/gb/en/search-results",
         "Oliver Wyman": "https://careers.marsh.com/global/en/oliver-wyman-search",
+        "IDFC FIRST Bank": "https://careers.idfcfirst.bank.in/in/en/search-results",
+        "Blue Dart": _DHL_BOARD,
+        "DHL": _DHL_BOARD,
     }
     out = []
     for r in rows:
@@ -891,6 +915,7 @@ def _phenom_api(rows, india_only: bool = True) -> list[Portal]:
                 'status':      status,
                 'industry':    _industry(company),
                 'india_only':  True,
+                **_PHENOM_SSR_FILTERS.get(company, {}),
             })
             continue
         ep = _clean_ep(r.get('API Endpoint', ''))
@@ -904,6 +929,28 @@ def _phenom_api(rows, india_only: bool = True) -> list[Portal]:
             'status':      status,
             'industry':    _industry(company),
             'india_only':  india_only,
+        })
+    return out
+
+
+def _hosted_board(rows, ats: str) -> list[Portal]:
+    """Sections where the Careers URL is all the provider needs."""
+    out = []
+    for r in rows:
+        status = r.get('Status', '')
+        if not _is_active(status):
+            continue
+        company = r.get('Company', '').strip()
+        url = r.get('Careers URL', '').strip()
+        out.append({
+            'company':     company,
+            'ats':         ats,
+            'endpoint':    url,
+            'careers_url': url,
+            'js_required': False,
+            'status':      status,
+            'industry':    _industry(company),
+            'india_only':  True,
         })
     return out
 

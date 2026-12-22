@@ -97,7 +97,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | EA (Electronic Arts) | https://www.ea.com/careers | ea | wd5 | EA_Global | ? | 🟡 Workday confirmed via FC scrape — CXS returns 401; Firecrawl fallback via careers_url; probed 2026-04-19 |
 | GE Aerospace | https://www.gecareers.com | ge | wd5 | GE_ExternalSite | ? | 🟡 Workday confirmed via FC scrape — CXS returns 422 (Cloudflare); Firecrawl fallback via careers_url; probed 2026-04-19 |
 | Medtronic | https://www.medtronic.com/en-us/about/careers.html | medtronic | wd3 | MedtronicCareers | ? | 🟡 Workday confirmed via FC scrape — CXS returns 422 (Cloudflare); Firecrawl fallback via careers_url; probed 2026-04-19 |
-| Bank of America | https://careers.bankofamerica.com | bankofamerica | wd1 | Global | ? | 🟡 Workday confirmed via FC scrape — CXS returns 422 (Cloudflare); Firecrawl fallback via careers_url; probed 2026-04-19 |
+| Bank of America | https://ghr.wd1.myworkdayjobs.com/Lateral-APAC | ghr | wd1 | Lateral-APAC | 9 | ✅ RECRACKED 2026-11-05 — the real tenant is `ghr`, not `bankofamerica` (that `Global` row was the 422); CXS answers 200 to plain requests. India roles sit on the `Lateral-APAC` site (`Lateral-US` is US-only: its "India" matches are Indianapolis). No country facet, so the India office UUIDs (BANDRA (EAST) = BKC, Chennai) are in workday_registry.json under the nested `locations` facet (filters to exactly 9) |
 | Inspire Brands | https://careers.inspirebrands.com | inspirebrands | wd1 | InspireBrandsCareers | ? | 🟡 Workday confirmed via FC scrape — CXS returns 422 (Cloudflare); Firecrawl fallback via careers_url; probed 2026-04-19 |
 | Ford | https://www.ford.com/careers/ | fordcareers | wd12 | Ford_Careers | ? | 🟡 Workday confirmed via FC scrape — CXS 422; FC fallback via `https://fordcareers.wd12.myworkdayjobs.com/en-US/Ford_Careers?q=india`; probed 2026-04-19 |
 | Hitachi Vantara | https://hitachivantara.wd3.myworkdayjobs.com/HitachiVantaraCareers | hitachivantara | wd3 | HitachiVantaraCareers | ? | 🟡 Workday confirmed — CXS 422 blocked; FC fallback via en-US URL with India filter; probed 2026-04-19 |
@@ -115,7 +115,16 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Barclays | https://search.jobs.barclays | barclays | wd3 | External_Career_Site_Barclays | 500+ | ✅ working — 500 India jobs (cap), 100% JD; 12 India office UUIDs via locations facet; scraped 2026-04-19 |
 | Maersk | https://www.maersk.com/careers/vacancies | maersk | wd3 | Maersk_Careers | 97 | ✅ working — 97 India jobs, 100% JD; 26 India office UUIDs via locations facet; scraped 2026-04-19 |
 | DXC Technology | https://careers.dxc.com | dxctechnology | wd1 | DXCJobs | 211 | ✅ working — 211 India jobs, 100% JD; facet=locationCountry; scraped 2026-04-19 |
+| Blackstone | https://www.blackstone.com/careers/careers-blackstone/ | blackstone | wd1 | Blackstone_Careers | 6 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; no India facet, so searchText="India" + is_india() (workday_registry.json); Bangalore/Mumbai roles |
+| Brookfield | https://www.brookfield.com/careers/career-opportunities | brookfield | wd5 | brookfield | 5 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; `locationCountry` India facet (5 jobs) auto-discovered on first run; Mumbai/Bengaluru |
+| Trafigura | https://trafigura.wd3.myworkdayjobs.com/TrafiguraCareerSite | trafigura | wd3 | TrafiguraCareerSite | 3 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; `locationCountry` India facet (3 jobs, Mumbai) |
+| Logitech | https://www.logitech.com/en-in/careers | logitech | wd5 | Logitech | 22 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; `locationCountry` India facet (22 jobs) |
+| Cochlear | https://www.cochlear.com/in/en/corporate/careers | cochlear | wd3 | Cochlear_Careers | 10 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; no India facet, so searchText="India" + is_india() (workday_registry.json) |
+| Plante Moran | https://careers.plantemoran.com/jobs | plantemoran | wd1 | pmexternalcareers | 16 | ✅ ADDED 2026-11-05 — careers page links this board; CXS 200; `locationCountry` India facet (16 jobs; Mumbai Goregaon + Lower Parel) |
+| JioStar | https://jiostar.wd102.myworkdayjobs.com/JioStar | jiostar | wd102 | JioStar | 234 | ✅ ADDED 2026-11-05 — jiostar.com careers links this board (Star India + Viacom18 merged); CXS 200; the site is India-only with no country facet, so `india_site=true` in workday_registry.json |
 | Juniper Networks | https://www.juniper.net/us/en/company/careers.html | ⚠️ HPE merger Jan 2024 | — | — | ? | ⚠️ Acquired by HPE (closed Jan 2024) — careers likely redirect to HPE Workday (`hpe.wd3`); verify if Juniper-branded portal still active or redirect to HPE; probed 2026-04-19 |
+| Walmart | https://careers.walmart.com/results?q=india | walmart | wd504 | WalmartExternal | 198 | ✅ ADDED 2026-12-22 — the careers site is a JS shell, but its Workday board answers directly; country facet India, full JDs; mostly Walmart Global Tech in Bengaluru and Chennai |
+| PwC India | https://www.pwc.in/careers/experienced-jobs.html | pwc | wd3 | Global_Experienced_Careers | 76 | ✅ RE-ROUTED 2026-12-22 — moved here from the CONSULTING section, whose rows are not read as Workday, so this route never ran; `searchText=india` (no India facet), provider keeps India locations |
 
 ---
 
@@ -304,7 +313,9 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Company | Careers URL | India Jobs | Status |
 |---------|-------------|-----------|--------|
 | IIFL Finance | https://iifl.darwinbox.in/ms/candidate/careers | 41 | ✅ cracked 2026-04-29 — API found; full JD; CF cookie required; ats=darwinbox |
-| Flipkart | https://flipkart.darwinbox.com/ms/candidate/careers | ? | 🟡 Darwinbox confirmed — CF protected; verify India job count |
+| Flipkart | https://flipkart.darwinbox.com/ms/candidate/careers | ? | ↪️ moved 2026-12-22 — Flipkart left Darwinbox; use the TurboHire row |
+| Zepto | https://zepto.darwinbox.in/ms/candidatev2/main/careers/home | 0 | 🔴 checked 2026-12-22 — both careers pages link here; the page says "0 Open Jobs" in a real browser |
+| Mahindra Logistics | https://nectar.darwinbox.in/ms/candidate/careers | 27 | ⚠️ blocked 2026-12-22 — its own board, 27 open jobs in a real browser; Cloudflare answers 403 to the scraper, and that is not bypassed |
 
 ---
 
@@ -355,6 +366,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Mphasis | https://careers.mphasis.com | mphasis.ripplehire.com | ty4DfyWddnOrtpclQeia | 500+ | ✅ CRACKED 2026-05-14 — POST /candidatejobsearch; JSESSIONID acquired via GET; India filtered client-side; ats=ripplehire |
 | Axis Bank | https://www.axis.bank.in/careers | axisbank.ripplehire.com | WIXhCuz0XRZ7H0GZCwjJ | 10570 | ✅ CRACKED 2026-05-21 — discovery promoted; `jobVoList` listing plus `/candidate/candidatejobdetail` full JD supported |
 | Tata Steel | https://www.tatasteel.com/careers/work-with-us/tata-steel-india-careers/ | tatasteel.ripplehire.com | kYAz91uy1lFDi6FeSiRZ | 31 | ✅ CRACKED 2026-05-21 — discovery promoted; `jobVoList` listing plus `/candidate/candidatejobdetail` full JD supported |
+| Axis AMC | https://www.axismf.com/careers | axismf.ripplehire.com | gGtjuEsWfCb0FxsKXRNG | ? | ✅ ADDED 2026-11-05 — axismf.com/careers links this RippleHire board; session GET 200; job count from first provider run |
 | LTIMindtree | https://www.ltm.com/careers | ltimindtree.ripplehire.com | xviyQvbnyYZdGtozXoNm | 892 | ✅ RECRACKED 2026-10-01 — rebranded to LTM; its careers page links this RippleHire board with an India geo token; was SAP Jobs2Web (~2 jobs, domain since retired) |
 
 ---
@@ -396,6 +408,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Google | https://www.google.com/about/careers/applications/jobs/results/?location=India | Google Careers embedded HTML | `GET https://www.google.com/about/careers/applications/jobs/results/?location=India&page=N` | `location=India` param + Python `is_india()` on embedded locations | 371 | ✅ CRACKED 2026-05-11 — user-supplied careers URL works without cookies; HTML embeds full job records in `AF_initDataCallback`; paginate with `page=N` until empty; routed to `ats=google_careers`; no Firecrawl needed |
 | Infosys | https://career.infosys.com/joblist | Custom (Infosys gateway) | `GET https://intapgateway.infosysapps.com/careersci/search/intapjbsrch/getCareerSearchJobs?sourceId=1,21&searchText=ALL` | India-only portal (all 1285 jobs are India) | 1285 | ✅ CRACKED 2026-04-29 — flat JSON array, no auth; fields: postingTitle/referenceCode/postingDescription/location/createdOn/unit; JD in listing (no separate fetch needed); apply_url=career.infosys.com/jobdesc?referenceCode={code}; india_only=False |
 | IntouchCX | https://www.intouchcx.com/careers/ | IntouchCX WP JSON + Dayforce/legacy apply | `GET https://www.intouchcx.com/wp-json/intouchcx/v1/jobs?country=India` | `country=India` param | 40 | ✅ CRACKED 2026-05-10 — user-supplied WP JSON feed; listing fields are `job`, `link`, `location`; full JD fetched from `apply.intouchcx.com/{id}` `.application-body` or Dayforce SSR `__NEXT_DATA__.props.pageProps.jobData`; routed to `ats=intouchcx`; no Firecrawl needed |
+| Awfis | https://awfis.keka.com/careers | Keka Hire | `GET https://awfis.keka.com/careers/api/jobs/default/active` | India-only board; `jobLocations[].countryName == "India"` | 7 | ✅ ADDED 2026-11-05 — awfis.com links this Keka board; public listing JSON returned 7 jobs; routed to `ats=keka` via portal_reader overrides |
 | TVS Next | https://tvsnext.keka.com/careers/ | Keka Hire | `GET https://tvsnext.keka.com/careers/api/jobs/default/active` | India-only board; `jobLocations[].countryName == "India"` | 26 | ✅ WIRED 2026-08-13 — first-class `keka` provider reads the public listing JSON, full HTML JD, department, locations, and direct `/jobdetails/{id}` apply page |
 | S&P Global | https://careers.spglobal.com/jobs | Jibe public jobs API | `GET https://careers.spglobal.com/api/jobs?location=India&page=N` | `location=India` plus Python `is_india()` on `full_location` | 61 | ✅ CRACKED 2026-08-21 — Scrapling route discovery promoted to direct paginated Jibe API; full no-publish probe returned 61 India jobs with non-empty JDs and Workday apply URLs |
 | Elevation Capital | https://apply.workable.com/elevation-capital-3/ | Workable | `POST https://apply.workable.com/api/v3/accounts/elevation-capital-3/jobs` + `GET /api/v2/accounts/elevation-capital-3/jobs/{shortcode}` | `location.countryCode == IN` | 10 India / 22 global | ✅ CRACKED 2026-08-21 — direct public Workable listing and detail APIs; full no-publish probe returned 10 India jobs; fail-closed if any selected detail JD cannot be fetched |
@@ -431,6 +444,10 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | TCS | https://www.tcs.com/careers | iBegin (custom) | `GET https://ibegin.tcs.com/iBegin/...` — inspect XHR | — | 0 | ⬇️ deprioritized — career page shows no visible jobs; antibot block (document_antibot); investigated 2026-04-30 |
 | Capgemini | https://www.capgemini.com/in-en/careers/job-search/ | Custom Azure API | `GET https://cg-jobstream-api.azurewebsites.net/api/job-search?country_code=in-en&page=1&size=100` | country_code=in-en | 921 | ✅ CRACKED 2026-04-30 — no auth; full JD in description field; apply_job_url included; ats=custom |
 | ZS Associates | https://jobs.zs.com/all/jobs | Custom (iCIMS) | `GET https://jobs.zs.com/api/jobs?page=1&country=India&sortBy=relevance&descending=false&internal=false` | country=India | 89 | ✅ CRACKED 2026-04-30 — no auth; full JD in jobs[].data.description; slug → apply URL; ats=custom |
+| Reliance Industries | https://www.ril.com/careers/search-apply | RIL Careers (ASP.NET WebForms) | `https://careers.ril.com/rilcareers/index.aspx` | India-only board | 41 | ✅ CRACKED 2026-11-06 — routed to `ats=reliance_careers`; Search button postback opens the `frmJobSearch.aspx` results table, 25 a page via `ddlentries`, `lnkNext` paging; JD from the job page's `MainContent_lbl*` spans; plain HTTP, no Firecrawl; live probe 41/41 with JDs in 7 s |
+| Reliance Jio | https://careers.jio.com | Jio Careers (same ASP.NET WebForms as RIL) | `https://careers.jio.com/frmJobCategories.aspx` | India-only board | 561 office of ~30,400 listed | ✅ CRACKED 2026-11-06 — routed to `ats=reliance_careers`; one list per function, 25 a page, `lnkNext` paging; store, gig and call-centre postings dropped because Myro serves post-MBA and post-engineering seekers: Freelancer*, Jio Sales Associate, Business Operations and Apprentice categories are never paged, then JC / JP / Jio Point / Jio Digital / Home Connect / Customer Care titles are dropped; live probe 561 jobs in 101 s, 558 with JDs (3 job pages are blank on Jio's side) |
+| Reliance New Energy | https://careers.ril.com/newenergy/ | New Energy Careers (same ASP.NET WebForms as Jio) | `https://careers.ril.com/newenergy/frmJobCategories.aspx` | India-only board | 0 | ✅ CRACKED 2026-11-06 — routed to `ats=reliance_careers` (Jio layout); all 5 categories at 0 jobs on 2026-11-06, so it costs one page load a run until it posts |
+| Reliance Retail | https://rcareers.ril.com/sap/bc/bsp/sap/zerec_home_page/home_page.do | SAP E-Recruiting (UI5 + OData `ZEREC_FIORI_CAND_REGISTRATION_SRV_0`) | — | — | 0 | ❌ 2026-11-06 — the public job search returns "No Record Found" even in a real browser with every function, business and state ticked (`CandHeaderMyApplicationSet` create comes back with an empty `NavHeaderToJobSearch`); Retail hires through the R-Careers app and walk-ins |
 
 ---
 
@@ -455,7 +472,9 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Bajaj Auto | https://careers.bajajauto.com/BajajAutoCreditLimited/ | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://careers.bajajauto.com/BajajAutoCreditLimited/search/?q=&locationsearch=india&startrow=N` | 68 BACL URLs found | ✅ CRACKED 2026-05-21 — discovery promoted; BACL Jobs2Web board returns detail JDs; main corporate board still optional to verify |
 | Tata Consumer Products | https://careers.tataconsumer.com/content/People/ | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://careers.tataconsumer.com/search/?q=&locationsearch=india&startrow=N` | 50/page | ✅ CRACKED 2026-05-21 — discovery promoted; provider now accepts bare `IN` location token |
 | Sun Pharma | https://careers.sunpharma.com/ | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://careers.sunpharma.com/search/?q=&locationsearch=india&startrow=N` | 3+ validated | ✅ CRACKED 2026-05-21 — discovery promoted; do not use US/CA `jobs.sunpharma.com` TalentBrew board |
+| Cipla | https://careers.cipla.com/ | SAP SuccessFactors / Jobs2Web (HTML, tile layout) | `GET https://careers.cipla.com/search/?q=&locationsearch=india&startrow=N` | 25 | ✅ CRACKED 2026-11-06 — server-rendered Career Site Builder tiles (`ul#job-tile-list li.job-tile`), not the results table; `sap_jobs2web_html` now parses tiles (location from labelled desktop sections); detail pages give full JDs (~11k chars) |
 | Syngene | https://careers.syngeneintl.com/viewalljobs/ | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://careers.syngeneintl.com/search/?q=&locationsearch=india&startrow=N` | 3+ validated | ✅ CRACKED 2026-05-21 — discovery promoted; direct Jobs2Web HTML route returns Bangalore jobs with full JDs |
+| Mahindra Group | https://jobs.mahindracareers.com | SAP SuccessFactors / Jobs2Web (HTML) | `https://jobs.mahindracareers.com/search/?q=&locationsearch=india` | 573 | ✅ ADDED 2026-12-22 — group board; a 191-job sample was 165 Mahindra & Mahindra, 13 Last Mile Mobility, 6 Lifespaces. `q=Logistics` finds logistics roles at Mahindra & Mahindra, not Mahindra Logistics, which hires on its own Darwinbox board |
 
 ---
 
@@ -484,6 +503,10 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Adani Thermal Power | https://www.adani.com/careers | eibd.fa.em2.oraclecloud.com | CX_3003 | | ? | ✅ CRACKED 2026-04-30 — same Oracle host; India-only; no locationId |
 | Adani Gas | https://www.adani.com/careers | eibd.fa.em2.oraclecloud.com | CX_2025 | | 61 | ✅ CRACKED 2026-04-30 — same Oracle host; India-only; no locationId |
 | Oracle | https://careers.oracle.com/en/sites/jobsearch | eeho.fa.us2.oraclecloud.com | CX_45001 | | 5+ | ✅ CRACKED 2026-05-13 — Oracle CE confirmed via XHR cURL; uses `location=India` text param (not locationId); endpoint override in portal_reader.py; India jobs live (Bengaluru/Hyderabad) |
+| Nayara Energy | https://fa-escq-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001 | fa-escq-saasfaprod1.fa.ocs.oraclecloud.com | CX_1001 | 300000000446243 | 10 | ✅ ADDED 2026-11-05 — nayaraenergy.com careers links this CE site; finder=findReqs live; India facet covers all 10 jobs (Gujarat, Maharashtra) |
+| Nippon Life India AMC | https://mf.nipponindiaim.com/careers | fa-eqgo-saasfaprod1.fa.ocs.oraclecloud.com | CX_1 | 300000000425465 | 223 | ✅ ADDED 2026-11-05 — careers page links this CE site; finder=findReqs live; India facet covers all 223 jobs (Mumbai 41) |
+| Tata Capital | https://www.tatacapital.com/careers.html | eofh.fa.em2.oraclecloud.com | CX | 300000000378365 | 5376 | 📌 parked 2026-12-22 — route verified 2026-11-05 (finder=findReqs live, 5,376 India jobs), but it is branch-heavy volume; same volume-hirer rule as Kotak and Wipro: prepare for the role, not list every branch |
+| Phoenix Mills | https://careers.thephoenixmills.com/ | egeg.fa.em3.oraclecloud.com | CX_1 | 300000000228786 | 21 | ✅ ADDED 2026-11-05 — careers site runs on this CE host; finder=findReqs live; India facet covers all 21 jobs |
 | Icertis | https://iaaviz.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Jobs-at-Icertis/ | iaaviz.fa.ocs.oraclecloud.com | Jobs-at-Icertis | | 19 | ✅ CRACKED 2026-05-22 — Firecrawl search surfaced Oracle CE site; direct finder endpoint works with `location=India` text param; routed through endpoint override; most listings include JD/short description; no Firecrawl needed |
 
 ---
@@ -511,7 +534,10 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Procter & Gamble | https://www.pgcareers.com/in/en/search-results?qcountry=India | `https://www.pgcareers.com/in/en/search-results?qcountry=India` | ✅ CRACKED 2026-05-02 — Phenom SSR HTML with embedded `phApp.ddo.eagerLoadRefineSearch.data.jobs`; country facet India=23 in snapshot; routed to `ats=phenom_ssr` (no Firecrawl needed) |
 | Godrej Consumer Products | https://careers.godrejindustries.com/in/en/search-results?qcountry=India | `https://careers.godrejindustries.com/in/en/search-results?qcountry=India` | ✅ CRACKED 2026-05-20 — Phenom SSR `phApp.ddo.eagerLoadRefineSearch.data.jobs`; detail pages work at `/in/en/job/{jobSeqNo}` and expose JobPosting JSON-LD; routed to `ats=phenom_ssr` |
 | Philip Morris International | https://join.pmicareers.com/gb/en/search-results | `https://join.pmicareers.com/gb/en/search-results` | ✅ CRACKED 2026-05-20 — Phenom SSR on unfiltered URL; `location=India` returns 0, so provider filters India in Python; detail pages expose JobPosting JSON-LD; routed to `ats=phenom_ssr` |
+| IDFC FIRST Bank | https://careers.idfcfirst.bank.in/in/en/home | `https://careers.idfcfirst.bank.in/in/en/search-results` | ✅ ADDED 2026-11-05 — Phenom SSR: search-results embeds `eagerLoadRefineSearch` (totalHits 1,323); the `/api/jobs` JSON route returns 500; routed to `ats=phenom_ssr` |
 | Oliver Wyman | https://careers.marsh.com/global/en/oliver-wyman-search | `https://careers.marsh.com/global/en/oliver-wyman-search` | ✅ CRACKED 2026-06-09 — Phenom SSR on Marsh McLennan host; 19 India jobs (Gurgaon/Hyderabad) in live probe; provider filters India in Python; discovered via Firecrawl map of NEEDS_CRACK; routed to `ats=phenom_ssr` |
+| DHL | https://careers.dhl.com/global/en | `https://careers.dhl.com/global/en/search-results` | ✅ ADDED 2026-12-22 — one Phenom board for every DHL company; 377 India jobs, of which 162 here (IT services, Global Forwarding, Express, Supply Chain) and 215 are Blue Dart's, listed under that name; filters in `_PHENOM_SSR_FILTERS`; routed to `ats=phenom_ssr` |
+| Blue Dart | https://careers.dhl.com/global/en | `https://careers.dhl.com/global/en/search-results` | ✅ ADDED 2026-12-22 — DHL group company on DHL's board: facet `jobCompany=Blue Dart Express Limited`, 215 India jobs; routed to `ats=phenom_ssr` |
 
 ---
 
@@ -548,11 +574,36 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 ## SENSEHQ COMPANIES
 *ATS: SenseHQ Next.js SSR — jobs embedded in `__NEXT_DATA__.props.pageProps.jobsData.rows[]`*
 *Fields: `id`, `title`, `location`, `description_external`, `department`, `job_type`*
-*No pagination — all jobs in single page load.*
+*Pages with `?page=N&pageSize=50`; job page is `/careers/jobs/{id}`. Rows name an office, never a country. AB InBev also runs a SenseHQ board (15 GCC jobs), already covered by its Workday row.*
 
 | Company | Careers URL | India Jobs | Status |
 |---------|-------------|-----------|--------|
-| Marico | https://marico.sensehq.com/careers | 8 | ✅ CRACKED 2026-05-13 — SenseHQ Next.js SSR; 8 India jobs (mostly manufacturing); jobsData.rows[] in NEXT_DATA; no auth; low priority — small volume |
+| Marico | https://marico.sensehq.com/careers | 1 | ✅ RE-ROUTED 2026-12-22 — this section had no reader, so Marico was never scraped; now `ats=sensehq`. 1 open job (8 in May) |
+
+---
+
+## PEOPLESTRONG COMPANIES
+*Listing: `POST https://{host}/api/cp/rest/altone/cp/jobs/v1?offset=N&limit=100` with `{}`. 100 is the most per page, and a full page can hold 99.*
+*Detail: `GET /api/cp/rest/altone/cp/job/{jobCode with / as _}/v2?part=basic,descriprion,skill,qualification&isReqId=false`. `descriprion` is the vendor's spelling; `part=basic` alone has no description. No auth.*
+
+| Company | Careers URL | India Jobs | Status |
+|---------|-------------|-----------|--------|
+| Larsen & Toubro | https://larsentoubrocareers.peoplestrong.com | 2632 | ✅ ADDED 2026-12-22 — 3,436 jobs in all, 2,632 in India; engineering and construction roles with full JDs |
+| Lodha Group | https://lodhacareers.peoplestrong.com | 45 | ✅ CRACKED 2026-06-11 — since 2026-12-22 descriptions come from the detail API, not paid Firecrawl, and locations keep their city and country |
+| HDFC Ergo | https://hdfcergocareers.peoplestrong.com | 1822 | 📌 parked 2026-12-22 — the API works now, but the jobs are mostly bancassurance and field sales (volume hirer) |
+
+---
+
+## TURBOHIRE COMPANIES
+*Careers page `https://{tenant}.turbohire.co/careerpage/{orgId}`. Visitor token: `GET https://api.turbohire.co/api/token/noauth` with the page's own Origin and Referer.*
+*Listing: `POST https://api.turbohire.co/api/careerpagev2/filteredjobs?orgId={orgId}&pageType=0` with `{}`. `pageType=1` is the employer's internal job board: never request it.*
+*Job page: `/job/publicjobs/{JobIdObfuscated}`. The listing cuts descriptions at 500 characters; the full text is near the start of `GET /api/publicjobs?jobId=...&fieldVisibility=None` (9.6 MB, so the provider stops reading there).*
+
+| Company | Careers URL | India Jobs | Status |
+|---------|-------------|-----------|--------|
+| Flipkart | https://flipkart.turbohire.co/careerpage/4d757ba0-3d57-448a-b82c-238ed87ac90f | 4 | ✅ ADDED 2026-12-22 — public page lists 4 jobs, the same 4 a browser shows |
+| Navi Technologies | https://navi.turbohire.co/careerpage/3e818601-0baa-429c-b6f8-4b21903ae0e6 | 49 | ✅ ADDED 2026-12-22 |
+| Ola Electric | https://olacareers.turbohire.co/careerpage/e0c1eb37-eb7a-4ca4-bcc5-d59ce4ce9212 | 0 | ⬇️ checked 2026-12-22 — route works, 0 public jobs; make active when it lists some |
 
 ---
 
@@ -597,7 +648,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | ZF Lifetec | https://www.zf.com/global/en/careers | SAP SuccessFactors (suspected) | zf.com antibot-blocked; zf-lifetec.com/career.html is 404 — parent ZF Group uses SAP SF | ⚠️ blocked — antibot on zf.com; zf-lifetec.com has no careers page; re-probe via zf.com direct browser visit |
 | HMIE | https://hmie.in | Custom | hmie.in/careers and hmie.in/jobs both 404 — no independent career portal found | 🔴 no career portal — Hyundai Motor India Engineering hires via parent or LinkedIn; skip |
 | Meta | https://www.metacareers.com/jobs | Custom (Relay GraphQL) | `GET /jobs` → page `lsd` token → `POST /api/graphql/` `doc_id=29615178951461218` `variables={"search_input":{}}` → `data.job_search_with_featured_jobs.all_jobs[]` (full global list, 457 in snapshot, no pagination); India filtered in Python on `locations[]` (`offices=["India"]` returns 0). Full JD from detail page `GET /jobs/{id}/` JobPosting JSON-LD. No auth/Docker/Firecrawl. | ✅ CRACKED 2026-06-07 — routed to `ats=meta_graphql` (`providers/meta_graphql.py`); smoke-verified 10 India jobs with full JDs |
-| Walmart | https://careers.walmart.com/results?q=india | Custom Next.js SPA | Direct/Firecrawl listing is a JS shell; cloud map returns US detail pages despite `q=india` | ⚠️ PARKED 2026-06-11 — needs durable browser listing XHR; no guessed route promoted |
+| Walmart | https://careers.walmart.com/results?q=india | Custom Next.js SPA | Direct/Firecrawl listing is a JS shell; cloud map returns US detail pages despite `q=india` | ↪️ moved 2026-12-22 — use the Workday row |
 | DE Shaw | https://www.deshawindia.com/careers | D.E. Shaw Next.js SSR | Embedded `__NEXT_DATA__.props.pageProps.regularJobs`; full JD in `jobDescription`; apply redirect via `/recruit/jobs/Ads/Link/{jobUrl}` | ✅ CRACKED 2026-05-08 — routed to `ats=deshaw_india`; 76 public India roles in live probe; no Firecrawl needed |
 | Adidas | https://jobs.adidas-group.com/search/?q=&optionsFacetsDD_country=IN | SAP SuccessFactors / Jobs2Web (HTML) | `GET https://jobs.adidas-group.com/search/?q=&optionsFacetsDD_country=IN&startrow=N` | `optionsFacetsDD_country=IN` | 7 | ✅ CRACKED 2026-05-13 — SAP Jobs2Web HTML at jobs.adidas-group.com; 7 India jobs; routed to `ats=sap_jobs2web_html` |
 | LTIMindtree | https://careers.ltimindtree.com/search/?createNewAlert=false&q=&locationsearch=india | SAP Jobs2Web HTML | Domain gone (NXDOMAIN) after the rebrand to LTM; careers.ltm.com/search now redirect-loops | ↪️ moved 2026-10-01 — use the RippleHire row (892 India jobs vs ~2 here) |
@@ -608,7 +659,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Virtusa | https://www.virtusa.com/careers | Virtusa CMS + Firecrawl Cloud | Cloud map enumerates stable India detail URLs ending in `creqNNN` / `job-NNN`; cached batch scrape supplies full JDs | ✅ CRACKED 2026-06-11 — routed to `ats=virtusa_firecrawl`; live probe returned India requisitions |
 | Mu Sigma | https://www.mu-sigma.com/careers | LinkedIn / email | Official careers page directs candidates to LinkedIn; internships use resume email | 🔴 CLOSED 2026-06-11 — no automatable public job feed |
 | InMobi | https://www.inmobi.com/company/careers/ | Greenhouse | Board token `inmobi`; active route recorded in GREENHOUSE COMPANIES section | ↪️ moved 2026-05-20 — use Greenhouse row above |
-| Ola Electric | https://olacareers.turbohire.co/dashboardv2?orgId=e0c1eb37-eb7a-4ca4-bcc5-d59ce4ce9212&type=0 | TurboHire | Public token endpoint `/api/token/noauth`; filtered listing endpoint `/api/careerpagev2/filteredjobs?orgId=...&pageType=0` currently returns 0 | ⬇️ VERIFIED 2026-06-11 — ATS/API identified, no active public jobs; promote when the API returns listings |
+| Ola Electric | https://olacareers.turbohire.co/dashboardv2?orgId=e0c1eb37-eb7a-4ca4-bcc5-d59ce4ce9212&type=0 | TurboHire | Public token endpoint `/api/token/noauth`; filtered listing endpoint `/api/careerpagev2/filteredjobs?orgId=...&pageType=0` currently returns 0 | ↪️ moved 2026-12-22 — use the TurboHire row |
 | Telefonica | https://www.telefonica.com/en/careers/ | Custom/SAP SF | Europe/LatAm focused — India presence minimal; no confirmed India GCC | ⚠️ India presence unclear — Telefónica Tech has some India ops; verify India jobs before adding; probed 2026-04-19 |
 | Credit Suisse | — | MERGED → UBS | Acquired by UBS (March 2023); no standalone portal | 🔴 Merged into UBS — use UBS entry; careers.credit-suisse.com redirects to UBS; skip |
 
@@ -620,14 +671,14 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Company | Careers URL | ATS | Status |
 |---------|-------------|-----|--------|
 | Bain & Company | https://careers.bain.com/jobs/SearchJobs/india/?folderRecordsPerPage=10&folderOffset=0 | ExternalJobs (SilkRoad) | ✅ CRACKED 2026-05-13 — 96 India jobs; listing JS-rendered (FC required); JD at `/jobs/FolderDetail/{slug}/{id}` via FC scrape; paginate via folderOffset=0,10,20...; NOT Workday |
-| Nestlé | https://www.nestle.in/jobs/search-jobs | SAP SuccessFactors / Jobs2Web (HTML) | ✅ CRACKED 2026-05-13 — SAP Jobs2Web HTML at `jobdetails.nestle.com`; `locationsearch=india` filter; 31 India jobs across 4 pages (10/page, startrow=0/10/20/30); job detail at `/job/{city-slug}/{id}/` via direct HTTP; JD in `data-careersite-propertyid="description"`; apply URL `/talentcommunity/apply/{id}/?locale=en_US`; routed to `ats=sap_jobs2web_html`; endpoint override in `portal_reader.py:_SAP_ENDPOINT_OVERRIDES` — **Fallback**: `www.nestle.in/jobs/search-jobs?keyword=&country=IN` is CF+Akamai-protected HTML; already stored as `careers_url` so Firecrawl Docker fallback uses it automatically |
+| Nestlé | https://www.nestle.in/jobs/search-jobs | SAP SuccessFactors / Jobs2Web (HTML) | ✅ CRACKED 2026-05-13 — SAP Jobs2Web HTML at `jobdetails.nestle.com`; `locationsearch=india` filter; 31 India jobs across 4 pages (10/page, startrow=0/10/20/30); job detail at `/job/{city-slug}/{id}/` via direct HTTP; JD in `data-careersite-propertyid="description"`; the job page is stored as the apply URL (the Apply button's `/talentcommunity/apply/{id}/` href 301s to the site root when opened on its own); routed to `ats=sap_jobs2web_html`; endpoint override in `portal_reader.py:_SAP_ENDPOINT_OVERRIDES` — **Fallback**: `www.nestle.in/jobs/search-jobs?keyword=&country=IN` is CF+Akamai-protected HTML; already stored as `careers_url` so Firecrawl Docker fallback uses it automatically |
 | BDO India | https://www.bdo.in/en-gb/careers/new-job-openings | Kentico Careers API | Listing page bootstraps `apiEndpointName`; direct `/api/en-gb/Careers/{widget}/Get?currentPage=N&pageSize=N` returns 32 current roles. Cloud map is fallback only | ✅ CRACKED 2026-06-11 — routed to `ats=bdo_firecrawl`; stable references, apply URLs and posting metadata |
 | EY Parthenon | https://www.ey.com/en_in/careers/parthenon | MERGED → EY India | Parthenon opportunities use EY's existing recruiting routes | ↪️ MERGED 2026-06-11 — use EY India route; no duplicate scraper |
 | Kearney | https://kearney.recsolu.com/job_boards/1 | Yello / Recsolu | Public `/job_boards/1/search` JSON plus detail pages; India filter discovered by provider | ✅ CRACKED 2026-06-11 — routed to `ats=yello`; live board currently has 0 India roles |
 | L.E.K. Consulting | https://www.lek.com/careers | TAL.NET | Public appcentre Atom feed is live, but the current feed contains no India roles | ⬇️ VERIFIED 2026-06-11 — no active India jobs; do not spend Firecrawl credits |
 | Practus | https://roibypractus.com/people-careers/ | Custom | ⬇️ low-priority — small boutique consulting firm; likely genuine low job count; deprioritised 2026-04-19 |
 | Praxis Global Alliance | https://www.praxisga.com/career | Custom | ⬇️ low-priority — small boutique firm; deprioritised 2026-04-19 |
-| PwC India | https://www.pwc.in/careers/experienced-jobs.html | Workday (pwc.wd3 / Global_Experienced_Careers) | ✅ CRACKED 2026-05-13 — searchText="india" mode; 221 India jobs; override in workday_registry.json as "PwC India"; JD at `pwc.wd3.myworkdayjobs.com`; ats=workday |
+| PwC India | https://www.pwc.in/careers/experienced-jobs.html | Workday (pwc.wd3 / Global_Experienced_Careers) | ↪️ moved 2026-12-22 — use the Workday row |
 | Simon-Kucher & Partners | https://simon-kucher.csod.com/ux/ats/careersite/6/home/?c=simon-kucher | Cornerstone OnDemand | Bootstrap page provides anonymous JWT; direct `/services/x/career-site/v1/search` and requisition detail APIs | ✅ CRACKED 2026-06-11 — routed to `ats=cornerstone`; 141 global roles, currently 0 India |
 | Strategy& (PwC) | https://www.strategyand.pwc.com/gx/en/careers.html | MERGED → PwC India | Strategy& careers resolve into PwC recruiting | ↪️ MERGED 2026-06-11 — use existing PwC India Workday route |
 | Takshashila Consulting | https://tkc.firm.in/career.html | Email-only | Static page accepts applications at `hiring@tkc.firm.in`; no vacancy feed | 🔒 CLOSED 2026-06-11 — email-only |
@@ -666,7 +717,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | CRISIL | https://www.crisil.com/en/home/careers.html | Zwayam | `companyId=MTU0Mzg=`, domain `career.crisil.com`, API `https://public.zwayam.com/jobs/search`; active route recorded in ZWAYAM COMPANIES section | ↪️ moved 2026-05-20 — use Zwayam row above |
 | IndusInd Bank | https://app1100.workline.hr/careers/ | Workline | ATS identified, but public listing method returns `not authorized` | ⚠️ PARKED 2026-06-11 — needs repeatable browser token/XHR flow |
 | L&T Finance | https://www.ltfs.com/careers.html | Custom | NBFC | ⬇️ low-priority — small NBFC, limited tech roles; deprioritised 2026-04-19 |
-| Navi Technologies | https://navi.com/careers/jobs | TurboHire (partial) | Found TurboHire shell `https://navi.turbohire.co/dashboardv2?orgId=3e818601-0baa-429c-b6f8-4b21903ae0e6&type=0`, API base `https://api.turbohire.co`, public detail route pattern; listing XHR still unknown | ⬇️ deprioritized 2026-05-20 — needs browser Network/XHR capture before provider work |
+| Navi Technologies | https://navi.com/careers/jobs | TurboHire (partial) | Found TurboHire shell `https://navi.turbohire.co/dashboardv2?orgId=3e818601-0baa-429c-b6f8-4b21903ae0e6&type=0`, API base `https://api.turbohire.co`, public detail route pattern; listing XHR still unknown | ↪️ moved 2026-12-22 — use the TurboHire row |
 | FinIQ | https://www.finiq.com/JobsPage/jobs.html | Static HTML + `jobs.js` | Direct campus/openings table; current snapshot has no India full-time roles and one Nashik engineering internship programme | ✅ VERIFIED 2026-06-11 — direct static route retained |
 
 ---
@@ -726,7 +777,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Mankind Pharma | https://www.mankindpharma.com/career/ | Static careers page | Official page states the company is currently not hiring | ⬇️ VERIFIED 2026-06-11 — no active positions |
 | Welspun | https://www.welspuncorp.com/career.php | Custom | Textiles & infrastructure | ⬇️ low-priority — non-tech sector, low hiring volume; deprioritised 2026-04-19 |
 | Arvind SmartSpaces | https://www.arvindsmartspaces.com/careers/ | Custom | Real estate developer | 🟡 js-required |
-| Lodha Group | https://lodhacareers.peoplestrong.com | PeopleStrong | Public listing and basic-detail APIs; rendered detail fallback only when API text is incomplete | ✅ CRACKED 2026-06-11 — routed to `ats=peoplestrong`; live listing returned 27 roles |
+| Lodha Group | https://lodhacareers.peoplestrong.com | PeopleStrong | Public listing and basic-detail APIs; rendered detail fallback only when API text is incomplete | ↪️ moved 2026-12-22 — use the PeopleStrong row |
 
 ---
 
@@ -766,7 +817,13 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 | Company | Careers URL | ATS | Last Verified | Notes |
 |---------|-------------|-----|---------------|-------|
+| GIC | https://careers.gic.com.sg/ | SAP Jobs2Web (HTML) | 2026-11-05 | `locationsearch=india` does not filter on this board; all 10 results are Singapore/New York |
+| Carlyle Group | https://carlyle.wd1.myworkdayjobs.com/Carlyle | Workday | 2026-11-05 | CXS 200; searchText="India" returns 0 of 66 |
+| First Abu Dhabi Bank | https://ehjd.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/fabCareers | Oracle HCM | 2026-11-05 | findReqs live; no India location in the facet (83 of 86 jobs are UAE) |
+| Ferrari | https://jobs.ferrari.com/ | SAP Jobs2Web (HTML) | 2026-11-05 | `locationsearch=india` returns the no-results page |
+| Scotiabank | https://jobs.scotiabank.com/ | SAP Jobs2Web (HTML) | 2026-11-05 | `locationsearch=india` returns the no-results page |
 | Volkswagen | https://jobs.volkswagen-group.com | Workday | 2026-04-02 | 0 India results — all "Indiana" false positives (US/DE/CA locations) |
 | RTX (Raytheon) | https://careers.rtx.com/global/en | Workday (globalhr.wd5) | 2026-04-10 | 4,199 global jobs but 0 India facet — no India presence on this portal |
 | Syngenta | https://www.syngenta.com/en/careers | SmartRecruiters | 2026-04-11 | ✅ MOVED TO SMARTRECRUITERS SECTION 2026-05-15 — correct company ID is SyngentaGroup (was Syngenta); 47 India jobs confirmed |
 | Solvay | https://careers.solvay.com | SAP SuccessFactors | 2026-04-11 | Portal explicitly confirms "no open positions matching India" |
+| Miebach Consulting | https://www.miebach.com/in/en/careers/opportunities | Own site + Rippling (North America) | 2026-12-22 | Openings page lists jobs in Europe, the Middle East and the Americas, none in India |

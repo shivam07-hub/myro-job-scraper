@@ -358,7 +358,7 @@ _HYBRID_RE = re.compile(r"\bhybrid\b")
 _CITY_ALIASES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bbangalore\b|\bbengaluru\b"), "Bengaluru"),
     (re.compile(r"\bhyderabad\b"), "Hyderabad"),
-    (re.compile(r"\bmumbai\b|\bbombay\b"), "Mumbai"),
+    (re.compile(r"\bmumbai\b|\bbombay\b|\bpowai\b"), "Mumbai"),
     (re.compile(r"\bpune\b"), "Pune"),
     (re.compile(r"\bchennai\b|\bmadras\b"), "Chennai"),
     (re.compile(r"\bnew delhi\b|\bdelhi\b|\bncr\b"), "Delhi NCR"),
