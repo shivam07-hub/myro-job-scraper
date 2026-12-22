@@ -176,6 +176,7 @@ def test_direct_endpoint_routes() -> None:
         "Flipkart": "turbohire",
         "Navi Technologies": "turbohire",
         "Marico": "sensehq",
+        "CDSL": "cdsl_careers",
     }
     for company, ats in expected.items():
         portal = _portal(company)

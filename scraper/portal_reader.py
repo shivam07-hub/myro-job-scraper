@@ -432,6 +432,7 @@ def _custom(rows) -> list[Portal]:
         "NETGEAR": "ashby",
         "Pebl": "ashby",
         "SentiLink": "ashby",
+        "CDSL": "cdsl_careers",
         "Waaree Group": "waaree_static",
         # RIL, Jio and New Energy share one ASP.NET careers platform.
         "Reliance Industries": "reliance_careers",
