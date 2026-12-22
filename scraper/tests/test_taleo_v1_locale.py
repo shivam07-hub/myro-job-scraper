@@ -8,6 +8,7 @@ and the site's own locale is tried before the en_US fallback.
 """
 from __future__ import annotations
 
+from portal_reader import parse_portals
 from providers import taleo
 
 
@@ -80,8 +81,6 @@ def test_locale_defaults_to_en_us(monkeypatch) -> None:
 
 
 def test_cma_cgm_routes_to_taleo_v1_in_en_gb() -> None:
-    from portal_reader import parse_portals
-
     rows = [p for p in parse_portals() if p["company"] == "CMA CGM"]
 
     assert len(rows) == 1
@@ -91,3 +90,10 @@ def test_cma_cgm_routes_to_taleo_v1_in_en_gb() -> None:
     assert portal.get("taleo_v1") is True
     assert portal.get("taleo_use_location") is True
     assert portal.get("taleo_locale") == "en_GB"
+
+
+def test_standard_chartered_searches_in_en_gb() -> None:
+    # It posts in en_GB only: en_US answers totalJobs=0, which read as "no jobs".
+    [portal] = [p for p in parse_portals() if p["company"] == "Standard Chartered Bank"]
+    assert portal["taleo_locale"] == "en_GB"
+    assert portal["india_only"] is True

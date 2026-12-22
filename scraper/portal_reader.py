@@ -785,8 +785,9 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
 _TALEO_V1: set[str] = {'Standard Chartered Bank', 'Wipro', 'CMA CGM'}
 _TALEO_USE_LOCATION: set[str] = {'Wipro', 'CMA CGM'}  # use location=india instead of keywords=india
 # Site language for the v1 search and job pages, when the site lacks en_US.
-_TALEO_LOCALE: dict[str, str] = {'CMA CGM': 'en_GB'}
+_TALEO_LOCALE: dict[str, str] = {'CMA CGM': 'en_GB', 'Standard Chartered Bank': 'en_GB'}
 _INDIA_ONLY_OVERRIDES: dict[str, bool] = {
+    'Standard Chartered Bank': True,
     'Deloitte India': True,
     'ADP': True,
     'Intuit': True,
