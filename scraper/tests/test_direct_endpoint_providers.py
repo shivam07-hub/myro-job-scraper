@@ -1096,7 +1096,7 @@ def test_peoplestrong_listing_payload_parse() -> None:
     check("peoplestrong listing count", len(jobs) == 1)
     check("peoplestrong listing id", jobs[0]["job_id"] == "1715990")
     check("peoplestrong listing title", jobs[0]["title"] == "Design - Support - Interior Design")
-    check("peoplestrong listing location", jobs[0]["location_city"] == "Corporate Office")
+    check("peoplestrong listing location", jobs[0]["location_city"] == "Mumbai, Maharashtra, India")
     check("peoplestrong listing source", jobs[0]["source_platform"] == "PeopleStrong")
 
 

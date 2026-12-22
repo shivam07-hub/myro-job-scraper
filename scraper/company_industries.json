@@ -364,5 +364,10 @@
   "Nippon Life India AMC": "BFSI",
   "Tata Capital": "BFSI",
   "Phoenix Mills": "Real Estate",
-  "Axis AMC": "BFSI"
+  "Axis AMC": "BFSI",
+  "Larsen & Toubro": "Engineering",
+  "Mahindra Group": "Conglomerate",
+  "Blue Dart": "Shipping & Logistics",
+  "DHL": "Shipping & Logistics",
+  "Marico": "Consumer Goods"
 }

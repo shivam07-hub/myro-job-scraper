@@ -58,6 +58,8 @@ from providers.zoho_recruit import ZohoRecruitProvider
 from providers.msci_algolia import MsciAlgoliaProvider
 from providers.meta_graphql import MetaGraphQLProvider
 from providers.peoplestrong import PeopleStrongProvider
+from providers.sensehq import SenseHQProvider
+from providers.turbohire import TurboHireProvider
 from providers.ubs_brassring import UBSBrassRingProvider
 from providers.virtusa_firecrawl import VirtusaFirecrawlProvider
 from providers.workline import WorklineProvider
@@ -123,6 +125,8 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "msci_algolia": MsciAlgoliaProvider(),
     "meta_graphql": MetaGraphQLProvider(),
     "peoplestrong": PeopleStrongProvider(),
+    "sensehq": SenseHQProvider(),
+    "turbohire": TurboHireProvider(),
     "ubs_brassring": UBSBrassRingProvider(),
     "virtusa_firecrawl": VirtusaFirecrawlProvider(),
     "workline": WorklineProvider(),

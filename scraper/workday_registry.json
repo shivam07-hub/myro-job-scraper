@@ -215,6 +215,10 @@
     "india_facet_param": "locationCountry",
     "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
   },
+  "Walmart": {
+    "india_facet_param": "locationCountry",
+    "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
+  },
   "PwC India": {
     "search_text": "india"
   },
