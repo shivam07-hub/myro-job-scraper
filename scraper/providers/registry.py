@@ -33,13 +33,16 @@ from providers.trakstar import TrakstarProvider
 from providers.phenom_ssr import PhenomSSRProvider
 from providers.siemens_externaljobs import SiemensExternalJobsProvider
 from providers.deloitte_usi import DeloitteUSIProvider
+from providers.avature import AvatureProvider
 from providers.yello import YelloProvider
 from providers.sap_jobs2web_html import SAPJobs2WebHTMLProvider
 from providers.tata_elxsi import TataElxsiProvider
 from providers.vector_consulting import VectorConsultingProvider
+from providers.cdsl_careers import CdslCareersProvider
 from providers.waaree_static import WaareeStaticProvider
 from providers.pepsico_jobs_api import PepsiCoJobsAPIProvider
 from providers.publicis_sapient import PublicisSapientProvider
+from providers.motherson_careers import MothersonCareersProvider
 from providers.rippling import RipplingProvider
 from providers.skima_careers import SkimaCareersProvider
 from providers.hilabs_careers import HiLabsCareersProvider
@@ -64,8 +67,10 @@ from providers.ubs_brassring import UBSBrassRingProvider
 from providers.virtusa_firecrawl import VirtusaFirecrawlProvider
 from providers.workline import WorklineProvider
 from providers.bdo_firecrawl import BDOFirecrawlProvider
+from providers.icici_careers import IciciCareersProvider
 from providers.keka import KekaProvider
 from providers.jibe import JibeProvider
+from providers.bnp_paribas import BnpParibasProvider
 from providers.workable import WorkableProvider
 from providers.yubi_careers import YubiCareersProvider
 from providers.reliance_careers import RelianceCareersProvider
@@ -107,13 +112,16 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "phenom_ssr": PhenomSSRProvider(),
     "siemens_externaljobs": SiemensExternalJobsProvider(),
     "deloitte_usi": DeloitteUSIProvider(),
+    "avature": AvatureProvider(),
     "yello": YelloProvider(),
     "sap_jobs2web_html": SAPJobs2WebHTMLProvider(),
     "tata_elxsi": TataElxsiProvider(),
     "vector_consulting": VectorConsultingProvider(),
+    "cdsl_careers": CdslCareersProvider(),
     "waaree_static": WaareeStaticProvider(),
     "pepsico_jobs_api": PepsiCoJobsAPIProvider(),
     "publicis_sapient": PublicisSapientProvider(),
+    "motherson_careers": MothersonCareersProvider(),
     "rippling": RipplingProvider(),
     "skima_careers": SkimaCareersProvider(),
     "hilabs_careers": HiLabsCareersProvider(),
@@ -131,8 +139,10 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "virtusa_firecrawl": VirtusaFirecrawlProvider(),
     "workline": WorklineProvider(),
     "bdo_firecrawl": BDOFirecrawlProvider(),
+    "icici_careers": IciciCareersProvider(),
     "keka": KekaProvider(),
     "jibe": JibeProvider(),
+    "bnp_paribas": BnpParibasProvider(),
     "workable": WorkableProvider(),
     "yubi_careers": YubiCareersProvider(),
     "reliance_careers": RelianceCareersProvider(),

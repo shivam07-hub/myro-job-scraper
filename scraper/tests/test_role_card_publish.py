@@ -80,7 +80,7 @@ def test_import_folds_only_role_card_companies(monkeypatch, tmp_path):
 
     monkeypatch.setattr("config.ROLE_CARD_COMPANIES", frozenset())
     plain = run()
-    assert plain["job_ids"] == {"1", "2"} and plain["role_cards"] is None
+    assert plain["job_ids"] == {"1": "1", "2": "2"} and plain["role_cards"] is None
 
     monkeypatch.setattr("config.ROLE_CARD_COMPANIES", frozenset({"Axis Bank"}))
     carded = run()
@@ -166,7 +166,7 @@ def test_the_lifecycle_uses_the_published_cards_not_the_file_postings(monkeypatc
     lifecycle.sync_import_run(
         object(), feed_run_id="feed-1", json_files=[path], skill_id_map={},
         eligible_companies={"Axis Bank"}, quality_status="ok", dry_run=True,
-        eligible_job_ids={"Axis Bank": {cards[0]["job_id"]}},
+        eligible_job_ids={"Axis Bank": {cards[0]["job_id"]: cards[0]["job_id"]}},
         role_cards={"Axis Bank": cards},
     )
     assert seen == [cards[0]["job_id"]]

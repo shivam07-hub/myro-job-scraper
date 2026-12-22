@@ -405,9 +405,13 @@ def _custom(rows) -> list[Portal]:
         "Google": "google_careers",
         "IntouchCX": "intouchcx",
         "Juspay": "juspay_astro",
+        # Listing behind Akamai: one Firecrawl render; JDs from Avature.
+        "BNP Paribas": "bnp_paribas",
         "Microsoft": "microsoft_careers",
         "NPCI": "zoho_recruit",
         "Publicis Sapient": "publicis_sapient",
+        # careers.motherson.com: Next.js page data; drops postings whose apply host is gone.
+        "Samvardhana Motherson": "motherson_careers",
         "Rippling": "rippling",
         "Snowflake": "ashby",
         "UiPath": "ashby",
@@ -428,6 +432,7 @@ def _custom(rows) -> list[Portal]:
         "NETGEAR": "ashby",
         "Pebl": "ashby",
         "SentiLink": "ashby",
+        "CDSL": "cdsl_careers",
         "Waaree Group": "waaree_static",
         # RIL, Jio and New Energy share one ASP.NET careers platform.
         "Reliance Industries": "reliance_careers",
@@ -438,8 +443,11 @@ def _custom(rows) -> list[Portal]:
         "S&P Global": "jibe",
         "Elevation Capital": "workable",
         "Yubi": "yubi_careers",
+        # Listing API is encrypted in the browser; Firecrawl renders the page instead.
+        "ICICI Bank": "icici_careers",
     }
     endpoint_overrides: dict[str, str] = {
+        "ICICI Bank": "https://careers.icici.bank.in/CareerApplicant/career/job-listing/",
         "Confluent": "https://api.ashbyhq.com/posting-api/job-board/confluent",
         "Rippling": "https://ats.rippling.com/api/v2/board/rippling/jobs",
         "Snowflake": "https://api.ashbyhq.com/posting-api/job-board/snowflake",
@@ -669,7 +677,7 @@ def _avature(rows) -> list[Portal]:
             'company':     company,
             'ats':         'avature',
             'endpoint':    r.get('Careers URL', '').strip(),
-            'js_required': True,
+            'js_required': False,
             'status':      status,
             'industry':    _industry(company),
         })
@@ -778,8 +786,9 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
 _TALEO_V1: set[str] = {'Standard Chartered Bank', 'Wipro', 'CMA CGM'}
 _TALEO_USE_LOCATION: set[str] = {'Wipro', 'CMA CGM'}  # use location=india instead of keywords=india
 # Site language for the v1 search and job pages, when the site lacks en_US.
-_TALEO_LOCALE: dict[str, str] = {'CMA CGM': 'en_GB'}
+_TALEO_LOCALE: dict[str, str] = {'CMA CGM': 'en_GB', 'Standard Chartered Bank': 'en_GB'}
 _INDIA_ONLY_OVERRIDES: dict[str, bool] = {
+    'Standard Chartered Bank': True,
     'Deloitte India': True,
     'ADP': True,
     'Intuit': True,
