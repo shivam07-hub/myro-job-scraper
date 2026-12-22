@@ -1,6 +1,6 @@
 # Handoff 2026-10-10 — Railway cutover: verify the first runs, then finish the cutover
 
-Read `CLAUDE.md` first (especially SCOPE, CHANGE DISCIPLINE, and PENDING WORK → 00a, the
+Read `CLAUDE.md` first (especially SCOPE, CHANGE DISCIPLINE, and, in `RUN_HISTORY.md`, decisions 00a, the
 14 locked decisions). This file is the operating checklist for the days after the cutover.
 
 ## What is live

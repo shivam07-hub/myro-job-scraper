@@ -723,6 +723,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | L&T Finance | https://www.ltfs.com/careers.html | Custom | NBFC | ⬇️ low-priority — small NBFC, limited tech roles; deprioritised 2026-04-19 |
 | Navi Technologies | https://navi.com/careers/jobs | TurboHire (partial) | Found TurboHire shell `https://navi.turbohire.co/dashboardv2?orgId=3e818601-0baa-429c-b6f8-4b21903ae0e6&type=0`, API base `https://api.turbohire.co`, public detail route pattern; listing XHR still unknown | ↪️ moved 2026-12-22 — use the TurboHire row |
 | FinIQ | https://www.finiq.com/JobsPage/jobs.html | Static HTML + `jobs.js` | Direct campus/openings table; current snapshot has no India full-time roles and one Nashik engineering internship programme | ✅ VERIFIED 2026-06-11 — direct static route retained |
+| InCred | https://www.incred.com/Career-Page/ | TurboHire (embedded) | Gatsby page; on load it POSTs `https://api.turbohire.co/api/careerpagejobs` with an `X-Api-Key` header taken from the site's own bundled config, then filters the result by `CompanyName` into five tabs (InCred Finance, Capital, Wealth, Asset Management, Money). No public TurboHire careers page or orgId; applications otherwise go to jobs@incred.com / tech.jobs@incred.com | ⬇️ VERIFIED 2026-11-15 — loaded in a browser, all five tabs read "No Current Opening" after the call returned; promote only when the page shows openings, and keep any key in `.env`, never in this file |
 
 ---
 
@@ -757,6 +758,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Company | Careers URL | ATS | Notes | Status |
 |---------|-------------|-----|-------|--------|
 | Nykaa | https://careers.nykaa.com | Skima Careers (SSR HTML) | Direct HTML listing + `?page=N` pagination + per-job UUID detail page with full JD panel | ✅ CRACKED 2026-05-02 — no auth/cookies required; 11 India jobs observed; routed to `ats=skima_careers` 2026-12-01: board loads but says "Currently there are no job postings available" (0 public roles; no Greenhouse/Lever/Ashby/SmartRecruiters/Darwinbox board either); route kept active so roles load when they return |
+| Thomas Cook India | https://www.thomascook.in/mycareer/career | None (CV form / LinkedIn) | Careers page is a "Submit Your CV" form (area of interest, city, resume upload) with no job list; SOTC's `sotc.in/career` is the same form; openings appear only on LinkedIn as Easy Apply, no ATS behind them | 🔴 CLOSED 2026-11-08 — no automatable public job feed |
 
 ---
 
