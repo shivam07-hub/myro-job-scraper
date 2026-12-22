@@ -128,6 +128,7 @@ def test_direct_endpoint_routes() -> None:
         "Kotak Mahindra Bank": "oracle",
         "NPCI": "zoho_recruit",
         "Juspay": "juspay_astro",
+        "BNP Paribas": "bnp_paribas",
         "Waaree Group": "waaree_static",
         "Reliance Industries": "reliance_careers",
         "Reliance Jio": "reliance_careers",
