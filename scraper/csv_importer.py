@@ -154,6 +154,8 @@ def _source_row_is_publishable(
     publish_unclassified: bool = False,
 ) -> bool:
     """Separate source publication truth from optional matching readiness."""
+    if not str(job.get("job_title") or "").strip():
+        return False  # nobody can read, search or apply to a job with no title
     if _source_matching_facts_are_publishable(job):
         return True
     if not publish_unclassified or not str(job.get("job_id") or "").strip():

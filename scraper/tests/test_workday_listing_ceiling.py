@@ -125,3 +125,33 @@ def test_a_whole_listing_still_closes_what_it_did_not_see(monkeypatch):
 
     assert result.status == "complete"
     assert calls["missing"] == 1
+
+
+# ── Entries that are only a requisition id (2026-12-24) ──────────────────────
+
+
+def _stub(number: int) -> dict:
+    return {"bulletFields": [f"ATCI-{number}"]}
+
+
+def test_an_entry_with_no_title_or_page_is_not_a_job(monkeypatch):
+    jobs = _scrape(monkeypatch, lambda offset: _page(0, 5) + [_stub(1), {"title": "Analyst", "bulletFields": ["R9"]}])
+
+    assert [job["title"] for job in jobs] == [f"Analyst {n}" for n in range(5)]
+
+
+def test_a_page_of_stubs_does_not_look_like_the_listing_repeating(monkeypatch):
+    size = wd.WORKDAY_PAGE_SIZE
+    pages = {0: _page(0), size: [_stub(n) for n in range(size)], size * 2: _page(size, 3)}
+    jobs = _scrape(monkeypatch, lambda offset: pages[offset])
+
+    assert len(jobs) == size + 3
+    assert not any(job.get("listing_truncated") for job in jobs)
+
+
+def test_a_job_with_no_title_is_never_published():
+    from csv_importer import _source_row_is_publishable
+
+    row = {"job_id": "ATCI-1", "job_title": " ", "job_description": "", "company_name": "Accenture"}
+    assert _source_row_is_publishable(row, publish_unclassified=True) is False
+    assert _source_row_is_publishable({**row, "job_title": "Analyst"}, publish_unclassified=True) is True
