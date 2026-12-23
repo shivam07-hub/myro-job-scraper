@@ -171,6 +171,8 @@ def _section_portals(header: str, lines: list[str]) -> list[dict]:
         return _hosted_board(rows, 'turbohire')
     if 'SENSEHQ' in h:
         return _hosted_board(rows, 'sensehq')
+    if 'KULA' in h:
+        return _hosted_board(rows, 'kula')
     # Industry-organised sections (CONSULTING, BFSI, CONGLOMERATES, CONSUMER, IT, RETAIL, etc.)
     # and the catch-all OTHER section — all use the same _other() parser (Careers URL + Status).
     # These sections don't have reliable India-only filters, so india_only=False: we capture
@@ -718,7 +720,6 @@ _ATS_OVERRIDES: dict[str, str] = {
     'Syngenta': 'smartrecruiters',
     'Goldman Sachs': 'goldman_higher',
     'Whatfix': 'trakstar',
-    'MoEngage': 'trakstar',
     'Exotel': 'trakstar',
     'Meta': 'meta_graphql',
     'Sanas': 'rippling',
@@ -753,8 +754,6 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
     "Cargill": "https://careers.cargill.com/en/search-jobs/India/23251/2/1269750/20/79/50/2",
     # Whatfix: Trakstar Hire / Recruiterbox server-rendered careers page.
     "Whatfix": "https://whatfix101.hire.trakstar.com/",
-    # MoEngage: Trakstar Hire server-rendered board (same markup as Whatfix).
-    "MoEngage": "https://moengage.hire.trakstar.com/",
     # Exotel: Trakstar Hire server-rendered board (also exotel.recruiterbox.com).
     "Exotel": "https://exotel.hire.trakstar.com/",
     # Boeing: TalentBrew/Radancy India location page.

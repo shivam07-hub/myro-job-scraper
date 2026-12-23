@@ -1418,12 +1418,12 @@ def test_talent500_parser_fetches_detail_and_filters_india() -> None:
 
 
 def test_sap_jobs2web_accepts_bare_in_country_token() -> None:
-    from providers.sap_jobs2web_html import _is_india_listing_location
+    from utils import is_india_listing_place
 
-    check("sap bare IN is India", _is_india_listing_location("IN"))
-    check("sap repeated IN is India", _is_india_listing_location("IN IN"))
-    check("sap city comma IN is India", _is_india_listing_location("Mumbai, IN"))
-    check("sap Indiana is not India", not _is_india_listing_location("Indianapolis, Indiana, United States"))
+    check("sap bare IN is India", is_india_listing_place("IN"))
+    check("sap repeated IN is India", is_india_listing_place("IN IN"))
+    check("sap city comma IN is India", is_india_listing_place("Mumbai, IN"))
+    check("sap Indiana is not India", not is_india_listing_place("Indianapolis, Indiana, United States"))
 
 
 def test_sap_jobs2web_stores_the_job_page_not_the_apply_button_href(monkeypatch) -> None:

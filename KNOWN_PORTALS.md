@@ -584,6 +584,16 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 ---
 
+## KULA COMPANIES
+*ATS: Kula, `https://careers.kula.ai/{tenant}` — a Next.js page that streams every job with its description in `self.__next_f` chunks; one request reads the whole board*
+*Job page is `/{tenant}/{id}-{slug}`. Jobs of kind `internal` are skipped.*
+
+| Company | Careers URL | India Jobs | Status |
+|---------|-------------|-----------|--------|
+| MoEngage | https://careers.kula.ai/moengage | 24 | ✅ RE-ROUTED 2026-12-23 — the old Trakstar board emptied during December (15 jobs, then 5, 3, 0) while 24 India jobs were open here; routed to `ats=kula` |
+
+---
+
 ## SENSEHQ COMPANIES
 *ATS: SenseHQ Next.js SSR — jobs embedded in `__NEXT_DATA__.props.pageProps.jobsData.rows[]`*
 *Fields: `id`, `title`, `location`, `description_external`, `department`, `job_type`*
@@ -652,7 +662,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Cargill | https://careers.cargill.com/en/search-jobs/India/23251/2/1269750/20/79/50/2 | TalentBrew (Radancy) | Direct India page has `data-total-job-results="83"` and plain job anchors at `/en/job/{city}/{slug}/23251/{job_id}`; detail pages provide reusable HTML/JD route | ✅ CRACKED 2026-05-21 — routed to `ats=talentbrew`; provider supports bare `h3` + `job-location` listing markup; no Firecrawl needed |
 | Boeing | https://jobs.boeing.com/location/india-jobs/185/1269750/2/1 | Radancy / TalentBrew | Direct India location page has job cards at `/job/{city}/{slug}/185/{job_id}`; detail pages provide JSON-LD JDs | ✅ CRACKED 2026-05-22 — Firecrawl map found current India location URL; routed to `ats=talentbrew`; live provider probe returned India jobs with full JDs |
 | Whatfix | https://whatfix101.hire.trakstar.com/ | Trakstar Hire / Recruiterbox | Server-rendered listing cards at `.js-careers-page-job-list-item`; detail pages under `/jobs/{id}/` provide full JDs | ✅ CRACKED 2026-05-22 — Firecrawl search surfaced Trakstar board; routed to `ats=trakstar`; direct HTML listing + detail fetch works without Firecrawl |
-| MoEngage | https://www.moengage.com/careers/ | Trakstar Hire / Recruiterbox | Server-rendered listing cards at `li.js-careers-page-job-list-item` on `https://moengage.hire.trakstar.com/`; detail pages under `/jobs/{id}/` provide full JDs; `is_india()` on card location text | ✅ CRACKED 2026-06-04 — routed to `ats=trakstar`; 25 cards, India/Bengaluru/Mumbai; same markup as Whatfix; no Firecrawl needed |
+| MoEngage | https://www.moengage.com/careers/ | Trakstar Hire / Recruiterbox | Server-rendered listing cards at `li.js-careers-page-job-list-item` on `https://moengage.hire.trakstar.com/`; detail pages under `/jobs/{id}/` provide full JDs; `is_india()` on card location text | ↪️ moved 2026-12-23 — MoEngage left Trakstar for Kula, see KULA COMPANIES. Was: 25 cards, India/Bengaluru/Mumbai; same markup as Whatfix; no Firecrawl needed |
 | Exotel | https://exotel.com/careers/ | Trakstar Hire / Recruiterbox | Server-rendered listing cards at `li.js-careers-page-job-list-item` on `https://exotel.hire.trakstar.com/` (also exotel.recruiterbox.com); detail pages under `/jobs/{id}/` provide full JDs; `is_india()` on card location text | ✅ CRACKED 2026-06-04 — routed to `ats=trakstar`; 25 cards, Bengaluru/Gurugram/Mumbai; no Firecrawl needed |
 | Uber | https://www.uber.com/careers/list/ | Custom | Firecrawl map found `/careers/list/159606`, but the detail now returns Uber's not-found page; no repeatable listing API identified | ⚠️ PARKED 2026-06-11 — stale discovery lead; revisit only with a browser XHR contract |
 | Mondee Holdings | https://jobs.ashbyhq.com/mondee | Ashby (expired board) | Ashby posting API returns `organization: null` / 404 | 🔴 CLOSED 2026-06-11 — expired board with no active public portal |

@@ -25,6 +25,9 @@ from postgrest_pages import read_all_rows
 MIN_SAFE_COVERAGE = 0.50
 QUARANTINE_AFTER_CLOSE = timedelta(hours=1)
 AGE_STALE_DAYS = 30
+# Two weekly polls: which live jobs a run is measured against once the last
+# complete run is older than AGE_STALE_DAYS.
+RECENTLY_SEEN_DAYS = 14
 _BATCH_SIZE = 200
 _PAGE_SIZE = 1000
 log = logging.getLogger("trusted_job_lifecycle")
@@ -212,7 +215,8 @@ def sync_company_run(
 
     company_id = _resolve_company(sb, company)
     existing = _fetch_company_jobs(sb, company_id)
-    prior_good = _prior_good_count(sb, company_id)
+    now = datetime.now(timezone.utc)
+    prior_good = _prior_good_count(sb, company_id, existing, now)
     assessment = assess_source_run(
         current_count=observed, prior_good_count=prior_good
     )
@@ -225,7 +229,6 @@ def sync_company_run(
         assessment = SourceRunAssessment(
             "partial", assessment.coverage_ratio, "source listing stopped before its end"
         )
-    now = datetime.now(timezone.utc)
     source_key = _source_key(jobs)
     source_run_id = _write_source_run(
         sb,
@@ -354,18 +357,38 @@ def _fetch_company_jobs(sb: Any, company_id: str) -> list[dict[str, Any]]:
     # (sql/add_jobs_company_id_job_id_index.sql).
     return read_all_rows(
         lambda: sb.table("jobs").select(
-            "job_id,is_active,listing_confidence,consecutive_complete_misses"
+            "job_id,is_active,last_seen,listing_confidence,consecutive_complete_misses"
         ).eq("company_id", company_id),
         order_column="job_id",
         page_size=_PAGE_SIZE,
     )
 
 
-def _prior_good_count(sb: Any, company_id: str) -> int | None:
-    rows = sb.table("job_source_runs").select("observed_count").eq(
+def _prior_good_count(
+    sb: Any, company_id: str, existing: list[dict[str, Any]], now: datetime
+) -> int | None:
+    """How many openings this run has to be measured against.
+
+    The last complete run's count, while it is recent. Past the 30-day age rule
+    that count protects nothing: every job it saw and nobody saw again is already
+    closed. Keeping it left companies that shrank for good partial on every run
+    (ANZ Bank: 482 in July, 17 since), so their closed jobs stayed up for 30 days.
+    From then on the measure is the live jobs seen in the last two weeks. A run
+    that a site cut short still falls well below those.
+    """
+    rows = sb.table("job_source_runs").select("observed_count,completed_at").eq(
         "company_id", company_id
     ).eq("status", "complete").order("completed_at", desc=True).limit(1).execute().data or []
-    return int(rows[0]["observed_count"]) if rows else None
+    if not rows:
+        return None
+    completed_at = datetime.fromisoformat(str(rows[0]["completed_at"]).replace("Z", "+00:00"))
+    if now - completed_at <= timedelta(days=AGE_STALE_DAYS):
+        return int(rows[0]["observed_count"])
+    cutoff = stale_last_seen_cutoff(days=RECENTLY_SEEN_DAYS, today=now)
+    return sum(
+        1 for row in existing
+        if row.get("is_active") and int(row.get("last_seen") or 0) >= cutoff
+    ) or None
 
 
 def _known_company_skill_ids(sb: Any, company_id: str) -> set[int]:

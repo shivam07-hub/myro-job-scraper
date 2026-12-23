@@ -56,7 +56,7 @@ def test_source_only_lifecycle_promotes_seen_without_writing_skill_facts(monkeyp
     calls = []
     monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "company-1")
     monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: [])
-    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda sb, company_id: None)
+    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: None)
     monkeypatch.setattr(lifecycle, "_write_source_run", lambda *args, **kwargs: "source-run-1")
     monkeypatch.setattr(lifecycle, "_apply_seen", lambda *args, **kwargs: calls.append("seen"))
     monkeypatch.setattr(lifecycle, "_apply_missing", lambda *args, **kwargs: calls.append("missing"))

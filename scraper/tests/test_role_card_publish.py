@@ -116,7 +116,7 @@ def test_coverage_counts_postings_so_switching_to_cards_is_not_a_broken_run():
 def _lifecycle(monkeypatch, *, prior_good, calls):
     monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "company-1")
     monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: [])
-    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda sb, company_id: prior_good)
+    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: prior_good)
     monkeypatch.setattr(
         lifecycle, "_write_source_run",
         lambda *a, **kw: calls.append(("source_run", kw["current_count"])) or "source-run-1",
