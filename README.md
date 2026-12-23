@@ -4,8 +4,8 @@ The job-discovery pipeline behind [Myro](https://himyro.com). It scrapes 300+ co
 career portals worldwide, pulls **full job descriptions**, normalizes them into one
 canonical schema, and publishes them to Supabase where the Myro product reads them.
 
-**Current scale (2026-12-23):** ~69k active jobs, 356 portals. Railway runs the poll every Monday at 01:00 IST;
-the maintainer's laptop drains enrichment and embeddings. See `docs/RAILWAY.md`.
+**Current scale (2026-12-23):** ~69k active jobs, 356 portals. The maintainer starts each poll by hand
+(`python scraper/daily_poll.py`); the laptop drains enrichment and embeddings hourly.
 
 ---
 
