@@ -10,7 +10,7 @@ current state, pending work), `KNOWN_PORTALS.md` (per-portal config),
 
 ## 1. What this is
 
-A weekly pipeline that scrapes corporate job postings (India-first) directly
+A hand-started pipeline that scrapes corporate job postings (India-first) directly
 from company career portals and publishes them to Supabase. Downstream, the
 **True_Yodha** product (Myro) turns that into skill intelligence for users:
 which skills are being hired for in the AI age, and how to build them.
@@ -43,9 +43,10 @@ job_embedding_worker.py     later, on local LM Studio: semantic-search vectors
 diagnose.py + heal/         Phase 4 self-healing: classify failures, probe routes, propose fixes
 ```
 
-**Where it runs (since 2026-10-10):** a Railway cron runs `daily_poll.py`
-(scrape → resolve → publish) every Monday at 01:00 IST (daily until 2026-12-01). The laptop only drains inference,
-through an hourly launchd agent (`daily_cycle.py --inference-only`).
+**Where it runs (since 2026-12-23):** the owner starts `daily_poll.py`
+(scrape → resolve → publish) by hand on the laptop. The Railway timer that ran it
+from 2026-10-10 is off. The laptop also drains inference through an hourly
+launchd agent (`daily_cycle.py --inference-only`).
 Publication never waits for a model.
 
 **Who owns skills:** the `job_skills` table is written by True_Yodha's skill
@@ -99,8 +100,8 @@ cd scraper
 
 python environment.py              # which capabilities this env can run (no secret values)
 
-# Weekly lane (what Railway runs): scrape → resolve → publish, run date pinned
-python daily_poll.py --scope india
+# A full run: scrape → resolve → publish, run date pinned (up to ~10 hours, laptop plugged in)
+caffeinate -i python daily_poll.py --scope india
 
 # The same steps by hand
 RUN_DATE=$(date +%Y_%m_%d)

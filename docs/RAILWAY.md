@@ -1,10 +1,22 @@
-# Railway: weekly source poll
+# Railway: source poll (OFF since 2026-12-23)
 
-Decided 2026-10-03 (record: `RUN_HISTORY.md`, "Moved from CLAUDE.md on 2026-12-23"). Railway runs the
-scrape → resolve → publish **once a week, Monday 01:00 IST** (weekly since
-2026-12-01; it ran daily before that). The laptop only runs inference
-(embeddings and enrichment) through its hourly launchd agent. Publication no
-longer depends on the Mac being awake.
+**Nothing runs here on its own.** The owner starts every run by hand on the
+laptop: `caffeinate -i python scraper/daily_poll.py` from an up-to-date `main`.
+
+Railway ran the scrape → resolve → publish on a timer from 2026-10-10, daily and
+then weekly (Monday 01:00 IST) from 2026-12-01. The last timed run was
+2026-12-21. The project, its volume and its variables are kept.
+
+Two things keep it off:
+
+- The service has no cron schedule, here or in `railway.json`.
+- `scraper/railway_poll.sh` exits at once unless `RAILWAY_POLL_ENABLED=1`.
+  Without a schedule Railway starts the container on every push to `main`, so
+  the script itself has to refuse.
+
+**To turn it back on:** set the variable `RAILWAY_POLL_ENABLED=1` on the
+`daily-poll` service, set its cron schedule to `30 19 * * 0`, and add
+`FIRECRAWL_CLOUD_API_KEY` if ICICI Bank and BNP Paribas should run there.
 
 ## What is in the repo
 
@@ -12,8 +24,8 @@ longer depends on the Mac being awake.
 |---|---|
 | `Dockerfile` | Python 3.13 image with `scraper/requirements.txt` (Scrapling fetcher included). Outputs and logs are symlinked onto the volume at `/data`. |
 | `.dockerignore` | Keeps every `.env` file, the 2.4 GB `All_CSV_Outputs/`, and `logs/` out of the image. |
-| `railway.json` | Dockerfile build; cron `30 19 * * 0` (Sunday 19:30 UTC = Monday 01:00 IST); no restarts. A cron job runs once and exits. |
-| `scraper/railway_poll.sh` | Checks the volume and the required secrets, then runs `daily_poll.py --scope india`. |
+| `railway.json` | Dockerfile build; no restarts; no schedule. |
+| `scraper/railway_poll.sh` | Exits unless `RAILWAY_POLL_ENABLED=1`. Then checks the volume and the required secrets, then runs `daily_poll.py --scope india`. |
 
 ## Owner steps (secrets and login stay with you)
 

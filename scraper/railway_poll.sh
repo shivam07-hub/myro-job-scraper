@@ -1,7 +1,15 @@
 #!/bin/sh
-# Railway cron entry point: one daily source poll, then exit.
+# Railway entry point: one full source poll, then exit.
 # Fails fast, with a readable message, when the volume or a secret is missing.
 set -eu
+
+# Off since 2026-12-23: the owner starts every run by hand on the laptop.
+# Without a cron schedule Railway starts this container on every deploy, so each
+# push to main would launch a ten-hour poll. Nothing runs unless this is set.
+if [ "${RAILWAY_POLL_ENABLED:-}" != "1" ]; then
+    echo "Automatic poll is off (RAILWAY_POLL_ENABLED is not 1). Nothing was scraped or published."
+    exit 0
+fi
 
 if [ ! -d /data ]; then
     echo "No volume at /data: attach a Railway volume mounted at /data (see docs/RAILWAY.md)" >&2
