@@ -19,10 +19,6 @@ Usage:
     python csv_importer.py --source-only --run-date YYYY_MM_DD
                                                   # publish one completed run;
                                                   # queue Phase 2 enrichment lazily
-    python csv_importer.py --dry-run --deactivate-missing
-                                                  # inspect newest output date without writes
-    python csv_importer.py --deactivate-missing --run-date 20260510
-                                                  # opt-in stale-job decommission, one run date only
 """
 from __future__ import annotations
 
@@ -76,8 +72,9 @@ from location_vocab import (  # noqa: E402
 )
 from role_card import fold_into_role_cards  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
+import scrape_outcomes  # noqa: E402
 from source_snapshot import finalize_source_snapshot, hold_known_descriptions, ingest_jobs, upsert_rows  # noqa: E402
-from trusted_job_lifecycle import AGE_STALE_DAYS  # noqa: E402
+from trusted_job_lifecycle import listed_at, record_failed_run  # noqa: E402
 
 _VALID_SENIORITY_LEVELS = frozenset({
     "intern", "entry", "mid", "senior", "lead", "executive",
@@ -115,7 +112,6 @@ _FORWARD_ENRICHMENT_COLUMNS = {
 
 _BATCH_SIZE = 200
 _UNKNOWN_LOCATION_THRESHOLD = 0.10
-_MAX_DEACTIVATION_RATE = 0.75
 _LOCATION_PARSER_VERSION = "v1"
 _DEFAULT_PROFILE_VERSION = "cv_profile_v1"
 _SCRAPE_HANDOFF_BACKOFF_SECONDS = (0, 2, 5)
@@ -1137,6 +1133,7 @@ def _upsert_jobs(
     *,
     source_only: bool = False,
     supports_forward_enrichment: bool = False,
+    listed_at: str | None = None,
 ) -> tuple[int, int]:
     rows = []
     unknown_location_rows = 0
@@ -1237,16 +1234,15 @@ def _upsert_jobs(
         # `ingest_job_observations` (below) writes `first_seen` on INSERT only,
         # and a BEFORE UPDATE trigger on public.jobs (True_Yodha migration
         # 20260920090000_first_seen_is_written_once.sql) still holds it. On a
-        # re-observation `last_seen` and `is_active` are the sighting stamps:
-        # the 30-day age close reads `last_seen`, and `is_active = True` reopens
-        # a listing after a presence close. Do not "optimise" by pre-reading
+        # re-observation `last_seen` is the sighting stamp. Whether the listing is
+        # live is never content: the RPC says it was listed, and Myro decides
+        # (`listing_evidence`). Do not "optimise" by pre-reading
         # which job_ids exist — the RPC already decides insert, rewrite, stamp
         # or skip per row inside one statement.
         effective_date = batch_date or job.get("batch_date")
         if effective_date:
             row["last_seen"]  = effective_date
             row["first_seen"] = effective_date  # INSERT only — trigger holds it on UPDATE
-            row["is_active"]  = True
 
         rows.append(row)
 
@@ -1266,13 +1262,11 @@ def _upsert_jobs(
         log.info("jobs ingest: %s rows with no description this run keep the description they already have", held)
 
     # A changed row is rewritten in full, an unchanged one gets only its
-    # sighting stamps, a current one is not written (see `ingest_jobs`). A
-    # re-observation still sets `is_active = True` on a listing the verifier
-    # closed; it stays off every surface, because live also needs
-    # `listing_confidence = 'active'`, which only the verifier sets.
+    # sighting stamps, a current one is not written (see `ingest_jobs`). A new or
+    # closed job seen here is live in the same write.
     written: Counter[str] = Counter()
     for i in range(0, len(rows), _BATCH_SIZE):
-        written.update(ingest_jobs(sb, rows[i:i + _BATCH_SIZE]))
+        written.update(ingest_jobs(sb, rows[i:i + _BATCH_SIZE], listed_at=listed_at))
     log.info(
         "jobs ingest: %s rows, %s inserted, %s rewritten, %s stamped, %s unchanged",
         written["rows"],
@@ -1385,86 +1379,56 @@ def _write_location_audit(
     }).execute()
 
 
-def _fetch_active_jobs_for_company(sb: Client, company: str) -> list[dict]:
-    rows: list[dict] = []
-    page = 0
-    page_size = 1000
-    while True:
-        batch = (
-            sb.table("jobs")
-            .select("job_id,job_title,company_name,batch_date,last_seen,is_active")
-            .eq("company_name", company)
-            .eq("is_active", True)
-            .range(page * page_size, (page + 1) * page_size - 1)
-            .execute()
-        ).data or []
-        rows.extend(batch)
-        if len(batch) < page_size:
-            break
-        page += 1
-    return rows
-
-
-def _deactivate_missing_jobs(
+def _record_unpublished_companies(
     sb: Client,
     *,
-    company: str,
-    current_job_ids: set[str],
-    batch_date: int,
-    dry_run: bool,
-    allow_large_deactivation: bool,
-) -> dict:
-    active_rows = _fetch_active_jobs_for_company(sb, company)
-    missing = [row for row in active_rows if row.get("job_id") not in current_job_ids]
-    missing_rate = (len(missing) / len(active_rows)) if active_rows else 0.0
-    result = {
-        "company": company,
-        "active": len(active_rows),
-        "current": len(current_job_ids),
-        "missing": len(missing),
-        "changed": 0,
-        "blocked": False,
-        "missing_rate": missing_rate,
-    }
-    if (
-        missing
-        and active_rows
-        and missing_rate > _MAX_DEACTIVATION_RATE
-        and not allow_large_deactivation
-    ):
-        result["blocked"] = True
-        result["reason"] = (
-            f"would deactivate {missing_rate:.1%} of active rows; "
-            "rerun a full scrape or pass --allow-large-deactivation"
-        )
-        return result
+    run_id: str,
+    failed_imports: list[tuple[Path, str]],
+    published: set[str],
+    run_batch_date: int | None,
+    company_filter: str | None,
+) -> int:
+    """One run row for every company this run tried and could not publish.
 
-    if dry_run or not missing:
-        return result
+    Two ways to end here: the import failed, or the scrape came back blocked,
+    cut off or empty (`scrape_outcomes`). Best effort per row: the companies
+    that did land are already published, and this is the record of the others.
+    """
+    rows: dict[str, dict] = {}
+    if run_batch_date is not None:
+        for outcome in scrape_outcomes.read(run_batch_date):
+            if company_filter and outcome["company"].casefold() != company_filter.casefold():
+                continue
+            rows[outcome["company"]] = {
+                "provider": outcome.get("ats") or "unknown",
+                "reason": f"{outcome.get('reason') or 'unknown'}: {outcome.get('details') or ''}".strip(": "),
+                "blocked": outcome.get("reason") in scrape_outcomes.BLOCKED_REASONS,
+            }
+    for path, reason in failed_imports:
+        company, provider = _company_and_provider(path)
+        rows[company] = {"provider": provider, "reason": reason, "blocked": False}
 
-    missing_ids = [row["job_id"] for row in missing if row.get("job_id")]
-    for i in range(0, len(missing_ids), _BATCH_SIZE):
-        chunk = missing_ids[i:i + _BATCH_SIZE]
-        sb.table("jobs").update({"is_active": False}).in_("job_id", chunk).execute()
+    written = 0
+    for company, row in sorted(rows.items()):
+        if company in published:
+            continue
+        try:
+            record_failed_run(
+                sb, feed_run_id=run_id, company=company, run_marker=run_batch_date, **row
+            )
+            written += 1
+        except Exception:
+            log.exception("  %s: could not record its failed run", company)
+    return written
 
-    version_rows = []
-    for row in missing:
-        old_snapshot = {**row, "is_active": True}
-        new_snapshot = {**row, "is_active": False}
-        version_rows.append({
-            "job_id": row["job_id"],
-            "company_name": company,
-            "batch_date": batch_date,
-            "change_type": "deactivate",
-            "changed_fields": ["is_active"],
-            "old_snapshot": old_snapshot,
-            "new_snapshot": new_snapshot,
-        })
-    for i in range(0, len(version_rows), _BATCH_SIZE):
-        sb.table("job_versions").insert(version_rows[i:i + _BATCH_SIZE]).execute()
 
-    result["changed"] = len(missing)
-    return result
+def _company_and_provider(json_path: Path) -> tuple[str, str]:
+    folder = json_path.parent.parent.parent.name
+    try:
+        first = json.loads(json_path.read_text(encoding="utf-8"))[0]
+    except (OSError, ValueError, IndexError, KeyError, TypeError):
+        return folder, "unknown"
+    return str(first.get("company_name") or folder), str(first.get("source_platform") or "unknown")
 
 
 def _role_card_schema_ready(sb: Client) -> bool:
@@ -1597,6 +1561,7 @@ def import_file(
             unknown_location_counter,
             source_only=source_only,
             supports_forward_enrichment=supports_forward_enrichment,
+            listed_at=read_at.isoformat() if (read_at := listed_at(json_path)) else None,
         )
     else:
         jobs_written = sum(1 for j in jobs if j.get("job_id"))
@@ -1796,16 +1761,6 @@ def main() -> None:
             "--resolved-only remains as a deprecated compatibility alias"
         ),
     )
-    parser.add_argument(
-        "--deactivate-missing",
-        action="store_true",
-        help="After a successful import, mark active jobs missing from this run inactive for imported companies only",
-    )
-    parser.add_argument(
-        "--allow-large-deactivation",
-        action="store_true",
-        help="Allow a company import to deactivate more than 75%% of currently active rows",
-    )
     args = parser.parse_args()
 
     if args.source_only and args.all_dates:
@@ -1817,18 +1772,8 @@ def main() -> None:
     if args.publish_unclassified and not args.source_only:
         log.error("--publish-unclassified requires --source-only")
         raise SystemExit(2)
-    if args.publish_unclassified and args.deactivate_missing:
-        log.error("--publish-unclassified cannot be combined with --deactivate-missing")
-        raise SystemExit(2)
-    if args.deactivate_missing and args.all_dates:
-        log.error("--deactivate-missing is only safe with the latest date folder, not --all-dates")
-        raise SystemExit(2)
-    if args.deactivate_missing and not args.dry_run and not args.run_date:
-        log.error("Real deactivation writes require --run-date YYYYMMDD/YYYY-MM-DD/YYYY_MM_DD")
-        raise SystemExit(2)
-
-    deactivation_batch_date = _parse_batch_date(args.run_date)
-    if args.run_date and deactivation_batch_date is None:
+    run_batch_date = _parse_batch_date(args.run_date)
+    if args.run_date and run_batch_date is None:
         log.error("--run-date must be YYYYMMDD, YYYY-MM-DD, or YYYY_MM_DD")
         raise SystemExit(2)
 
@@ -1859,62 +1804,34 @@ def main() -> None:
     json_files = _find_json_files(
         args.company,
         args.all_dates,
-        batch_date=deactivation_batch_date,
+        batch_date=run_batch_date,
     )
     if not json_files:
         log.warning("No jobs.json files found. Did you run main.py first?")
         return
 
     if args.source_only:
-        if deactivation_batch_date is None:
+        if run_batch_date is None:
             log.error("--run-date must be YYYYMMDD, YYYY-MM-DD, or YYYY_MM_DD")
             raise SystemExit(2)
         before_count = len(json_files)
         json_files = [
             path for path in json_files
-            if _parse_batch_date(path.parent.name) == deactivation_batch_date
+            if _parse_batch_date(path.parent.name) == run_batch_date
             and path.with_name("jobs.complete").exists()
         ]
         log.info(
             "Source-only publication scoped to complete run date %s: %s/%s files",
-            deactivation_batch_date,
+            run_batch_date,
             len(json_files),
             before_count,
         )
         if not json_files:
             log.error(
                 "No complete jobs.json files found for source-only run date %s",
-                deactivation_batch_date,
+                run_batch_date,
             )
             raise SystemExit(2)
-    if args.deactivate_missing:
-        if args.run_date and deactivation_batch_date is None:
-            log.error("--run-date must be YYYYMMDD, YYYY-MM-DD, or YYYY_MM_DD")
-            raise SystemExit(2)
-        available_dates = {
-            parsed for parsed in (_parse_batch_date(path.parent.name) for path in json_files)
-            if parsed is not None
-        }
-        if deactivation_batch_date is None and available_dates:
-            deactivation_batch_date = max(available_dates)
-        if deactivation_batch_date is None:
-            log.error("--deactivate-missing requires dated output folders")
-            raise SystemExit(2)
-        before_count = len(json_files)
-        json_files = [
-            path for path in json_files
-            if _parse_batch_date(path.parent.name) == deactivation_batch_date
-        ]
-        log.info(
-            "Deactivation scoped to run date %s: %s/%s files",
-            deactivation_batch_date,
-            len(json_files),
-            before_count,
-        )
-        if not json_files:
-            log.error("No jobs.json files found for deactivation run date %s", deactivation_batch_date)
-            raise SystemExit(2)
-
     log.info(f"Files to import: {len(json_files)}")
     try:
         (
@@ -2057,11 +1974,10 @@ def main() -> None:
     unknown_location_counter: Counter[str] = Counter()
     imported_company_job_ids: dict[str, dict[str, str]] = {}
     imported_role_cards: dict[str, list[dict]] = {}
-    imported_company_batch_dates: dict[str, int] = {}
     total_jobs = total_withheld = total_unclassified = total_duplicates = 0
     total_outside_india = 0
     total_drift = total_unknown_location_rows = 0
-    failed_imports: list[str] = []
+    failed_imports: list[tuple[Path, str]] = []
     t0 = time.time()
 
     for json_path in json_files:
@@ -2080,13 +1996,13 @@ def main() -> None:
                 supports_forward_enrichment=supports_forward_enrichment,
                 publish_unclassified=args.publish_unclassified,
             )
-        except Exception:
+        except Exception as exc:
             log.exception(f"  {json_path}: import failed")
-            failed_imports.append(str(json_path))
+            failed_imports.append((json_path, f"import failed: {type(exc).__name__}: {exc}"))
             continue
         if "error" in result:
             log.warning(f"  {result['path']}: {result['error']}")
-            failed_imports.append(result["path"])
+            failed_imports.append((json_path, f"import failed: {result['error']}"))
             continue
 
         enriched = result.get("enriched", 0)
@@ -2114,8 +2030,6 @@ def main() -> None:
             imported_company_job_ids.setdefault(company, {}).update(result.get("job_ids", {}))
             if result.get("role_cards") is not None:
                 imported_role_cards.setdefault(company, []).extend(result["role_cards"])
-            if result.get("batch_date"):
-                imported_company_batch_dates[company] = result["batch_date"]
 
     elapsed = time.time() - t0
     unknown_rate = (total_unknown_location_rows / total_jobs) if total_jobs else 0.0
@@ -2155,61 +2069,23 @@ def main() -> None:
         # empty company-skill facts here would falsely mark real demand dormant.
         write_skill_facts=not args.source_only,
         eligible_job_ids=imported_company_job_ids,
-        company_scope=args.company,
-        failed_imports=failed_imports,
         role_cards=imported_role_cards,
     )
+    unpublished = 0 if args.dry_run else _record_unpublished_companies(
+        sb,
+        run_id=run_id,
+        failed_imports=failed_imports,
+        published=set(imported_company_job_ids),
+        run_batch_date=run_batch_date,
+        company_filter=args.company,
+    )
     log.info(
-        "Trusted lifecycle: complete=%s partial=%s failed=%s age_delist=%s",
+        "Trusted lifecycle: complete=%s partial=%s failed=%s unpublished=%s",
         lifecycle_summary["complete"],
         lifecycle_summary["partial"],
         lifecycle_summary["failed"],
-        lifecycle_summary.get("age_delist"),
+        unpublished,
     )
-
-    total_missing = total_deactivated = blocked_deactivation = 0
-    if args.deactivate_missing:
-        if status == "blocked":
-            log.error("Skipping deactivation because the import quality gate is blocked.")
-        else:
-            for company, job_ids in sorted(imported_company_job_ids.items()):
-                batch_date = imported_company_batch_dates.get(company) or int(datetime.now().strftime("%Y%m%d"))
-                result = _deactivate_missing_jobs(
-                    sb,
-                    company=company,
-                    current_job_ids=set(job_ids.values()),
-                    batch_date=batch_date,
-                    dry_run=args.dry_run,
-                    allow_large_deactivation=args.allow_large_deactivation,
-                )
-                total_missing += result["missing"]
-                total_deactivated += result["changed"]
-                if result["blocked"]:
-                    blocked_deactivation += 1
-                    log.error(
-                        "  %s: deactivation blocked — %s active, %s current, %s missing (%s)",
-                        company,
-                        result["active"],
-                        result["current"],
-                        result["missing"],
-                        result.get("reason"),
-                    )
-                elif args.dry_run:
-                    log.info(
-                        "  %s: would deactivate %s missing active jobs (%s active, %s current)",
-                        company,
-                        result["missing"],
-                        result["active"],
-                        result["current"],
-                    )
-                else:
-                    log.info(
-                        "  %s: deactivated %s missing active jobs (%s active, %s current)",
-                        company,
-                        result["changed"],
-                        result["active"],
-                        result["current"],
-                    )
 
     log.info("─" * 60)
     log.info(f"Done: {total_jobs} jobs published — {elapsed:.0f}s")
@@ -2242,32 +2118,16 @@ def main() -> None:
         for skill, count in drift_counter.most_common(20):
             log.warning(f"  {count:4d}×  {skill!r}")
 
-    if args.deactivate_missing:
-        action = "would deactivate" if args.dry_run else "deactivated"
-        count = total_missing if args.dry_run else total_deactivated
-        log.info("Decommissioning: %s %s missing jobs across imported companies", action, count)
-        if blocked_deactivation:
-            log.error("Decommissioning blocked for %s companies; no inactive writes were made for those companies.", blocked_deactivation)
-
     if failed_imports:
         log.error(
-            "%s of %s companies failed to import and skipped lifecycle; none of "
-            "their listings closed. Re-run this publish, its upserts are idempotent: %s",
+            "%s of %s companies failed to import. None of their listings changed, "
+            "and each has a failed run on record. Re-run this publish, its upserts are idempotent: %s",
             len(failed_imports),
             len(json_files),
-            ", ".join(failed_imports),
+            ", ".join(str(path) for path, _ in failed_imports),
         )
 
-    age_close_failed = bool((lifecycle_summary.get("age_delist") or {}).get("failed"))
-    if age_close_failed:
-        log.error(
-            "The %s-day age close failed, so listings unseen that long stay "
-            "visible until the next full publish closes them: %s",
-            AGE_STALE_DAYS,
-            lifecycle_summary["age_delist"].get("error"),
-        )
-
-    if status == "blocked" or blocked_deactivation:
+    if status == "blocked":
         raise SystemExit(2)
 
     # Clean, real load only — tell the Myro intel page to refresh its snapshot.
@@ -2279,7 +2139,7 @@ def main() -> None:
             _notify_scrape_landed(run_id)
 
     # Last, so the companies that did land still reach Stage A.
-    if failed_imports or age_close_failed:
+    if failed_imports:
         raise SystemExit(1)
 
 

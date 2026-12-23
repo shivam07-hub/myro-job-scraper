@@ -17,8 +17,12 @@ A column the open-weight enrichment pass upgrades (`job_summary` once filled, `r
 _Avoid_: enrichment payload, LLM columns
 
 **Feed close**:
-After a complete source write: presence evidence (seen / missing), and on a full-scope run the 30-day age backstop. Closed listings wait one hour; True_Yodha archives them to disk then deletes.
-_Avoid_: delist, deactivate, retire (age-delist closes the card; unload is a later True_Yodha step)
+After a complete source write: **Listing evidence** for every posting the company's list showed (`listed`) or did not (`missing`, from a complete list only). Closed listings wait one hour; True_Yodha archives them to disk then deletes.
+_Avoid_: delist, deactivate, retire (unload is a later True_Yodha step)
+
+**Listing evidence**:
+What a run saw about a posting, dated when the company's list was read, not when it was published. The scraper reports it; True_Yodha decides whether the listing is live, and a database trigger rejects anyone else.
+_Avoid_: lifecycle update, status write
 
 **Truncated listing**:
 A provider listing that stopped before its end, like Workday past about 2,000 postings. What it showed is open; what it did not reach proves nothing. The run publishes and stamps what it saw, records `partial`, and closes nothing.
@@ -44,7 +48,6 @@ _Avoid_: skill profile, job_skills, taxonomy
 
 - A **Source snapshot writer** publishes one **Source snapshot** per company in the run, then performs **Feed close**
 - A **Model-owned field** is never written by a **Source snapshot** except first-fill empty `job_summary`
-- `--company` canaries skip the age step of **Feed close**; they never delete rows
 - A **Source snapshot** row that carries an **Unread description** is written as a sighting only when the job already holds a real description; a new job, or one that never had text, is written in full
 - Providers decide each posting's description through one module (`DescriptionReuse.describe` / `describe_all`): reuse it, share it, read it, or carry it; a provider supplies only how to read one posting
 - A nightly **Source snapshot** publish leaves **Company skill demand** unchanged. A complete full import refreshes it.
@@ -60,4 +63,4 @@ _Avoid_: skill profile, job_skills, taxonomy
 ## Flagged ambiguities
 
 - "empty" description: an **Empty page** (read worked, the company's page has none; retried weekly) is not an **Unread description** (we could not read it; retried next run). Rows written before descriptions were stamped cannot tell them apart, so Workday treats an old row with no text as unread
-- "retire" in True_Yodha verifier logs means archive-then-delete after the one-hour clock, not the 30-day age backstop and not `--deactivate-missing`
+- "retire" in True_Yodha verifier logs means archive-then-delete after the one-hour clock, not hiding a job nobody confirmed for 30 days

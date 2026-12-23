@@ -2,8 +2,8 @@
 
 Callers pass sparse source rows. This module owns PostgREST's uniform-keys
 invariant (an omitted key in a mixed batch becomes NULL on conflict). Feed
-close records presence and age-delists ghosts; physical unload is True_Yodha's
-archive-then-delete after a one-hour quarantine.
+close says which postings the run saw and which it did not. Whether a listing is
+live is decided by True_Yodha (`listing_evidence`), and so is its removal.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from postgrest.exceptions import APIError
 from job_summary import extractive_job_summary
 from postgrest_pages import read_all_rows
 from schema import MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE, lacks_description
-from trusted_job_lifecycle import AGE_STALE_DAYS, delist_stale_jobs, sync_import_run
+from trusted_job_lifecycle import sync_import_run
 
 log = logging.getLogger("source_snapshot")
 
@@ -82,21 +82,22 @@ def upsert_rows(
         _split_on_timeout(group, write, f"{table_name} upsert")
 
 
-def ingest_jobs(sb: Any, rows: list[dict]) -> Counter[str]:
+def ingest_jobs(sb: Any, rows: list[dict], *, listed_at: str | None = None) -> Counter[str]:
     """Write source rows to `jobs` through True_Yodha's `ingest_job_observations`.
 
     A PostgREST upsert rewrote every re-observed row: the description again,
     an entry in every index, three triggers. On 2026-11-02 that was ~58k rows,
     about nine in ten unchanged, and it drained the database's disk IO budget.
     The RPC writes a changed row in full, gives an unchanged row only its
-    sighting stamps (`last_seen`, `batch_date`, `is_active`), and leaves a row
-    that is already current alone. Same key-set rule and timeout split as
+    sighting stamps (`last_seen`, `batch_date`), and leaves a row that is already
+    current alone. A new or closed posting is live in that same write. Same key-set rule and timeout split as
     `upsert_rows`. Returns the RPC's counts summed over every call.
     """
     totals: Counter[str] = Counter()
 
     def write(batch: list[dict]) -> None:
-        totals.update(sb.rpc("ingest_job_observations", {"p_rows": batch}).execute().data or {})
+        params = {"p_rows": batch, **({"p_listed_at": listed_at} if listed_at else {})}
+        totals.update(sb.rpc("ingest_job_observations", params).execute().data or {})
 
     for group in _key_set_groups(rows):
         _split_on_timeout(group, write, "jobs ingest")
@@ -105,7 +106,7 @@ def ingest_jobs(sb: Any, rows: list[dict]) -> Counter[str]:
 
 # A posting with no description this run is evidence it is still open, nothing
 # more: these are the only columns such a row may change on a job that exists.
-_SIGHTING_KEYS = ("job_id", "last_seen", "batch_date", "is_active")
+_SIGHTING_KEYS = ("job_id", "last_seen", "batch_date")
 _HELD_LOOKUP_PAGE = 100
 
 
@@ -170,24 +171,15 @@ def finalize_source_snapshot(
     dry_run: bool,
     write_skill_facts: bool = True,
     eligible_job_ids: dict[str, dict[str, str]] | None = None,
-    company_scope: str | None = None,
-    failed_imports: list[str] | None = None,
     role_cards: dict[str, list[dict]] | None = None,
 ) -> dict[str, Any]:
-    """Seen/missing lifecycle, then full-scope age delist.
+    """Say what every published company's list showed and did not show.
 
-    Physical delete is True_Yodha's archive-then-retire after one hour.
-    ``company_scope`` (a ``--company`` canary) skips the 30-day age backstop.
-    So do ``failed_imports``: those rows are old only because this run could
-    not refresh them, so age proves nothing about the listing.
-
-    A failed age delist is recorded as ``{"failed": True, "error": ...}``,
-    not raised. Every company has published by then, and the analytics
-    refresh and Stage A hand-off after it belong to the whole run
-    (2026-11-27..29: an 8s timeout here skipped both). The next full-scope
-    publish closes the same rows, since the cutoff only moves forward.
+    Only a listing's own company can close it here. A job nobody has confirmed
+    for 30 days is hidden by Myro's own daily step, so a company that failed to
+    import no longer decides anything about the others.
     """
-    summary: dict[str, Any] = sync_import_run(
+    return sync_import_run(
         sb,
         feed_run_id=feed_run_id,
         json_files=json_files,
@@ -199,27 +191,6 @@ def finalize_source_snapshot(
         eligible_job_ids=eligible_job_ids,
         role_cards=role_cards,
     )
-    if company_scope:
-        summary["age_delist"] = {"skipped": True, "reason": "company_scope"}
-    elif failed_imports:
-        summary["age_delist"] = {"skipped": True, "reason": "failed_imports"}
-    else:
-        try:
-            stale = delist_stale_jobs(sb, dry_run=dry_run)
-        except Exception as exc:  # noqa: BLE001 — recorded, the caller fails the run last
-            error = f"{type(exc).__name__}: {exc}"[:500]
-            log.error("Age delist (%sd) failed; nothing after it is skipped: %s", AGE_STALE_DAYS, error)
-            summary["age_delist"] = {"failed": True, "error": error}
-            return summary
-        summary["age_delist"] = stale
-        log.info(
-            "Age delist (%sd): cutoff=%s candidates=%s changed=%s",
-            AGE_STALE_DAYS,
-            stale.get("cutoff"),
-            stale.get("candidates"),
-            stale.get("changed"),
-        )
-    return summary
 
 
 def fill_blank_summaries(

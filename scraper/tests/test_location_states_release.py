@@ -18,7 +18,6 @@ import pytest
 
 import location_vocab
 import providers.bain_careers as bain
-import trusted_job_lifecycle
 from csv_importer import (
     _normalize_location,
     _outside_india,
@@ -205,56 +204,6 @@ def test_delhi_ncr_is_delhi_gurugram_and_noida() -> None:
 def test_states_and_foreign_signals() -> None:
     assert states_in("Jammu & Kashmir; Orissa") == ["Jammu and Kashmir", "Odisha"]
     assert not foreign_signal("Bengaluru, Karnataka, India")
-
-
-# ── expiry: undated scraper rows ─────────────────────────────────────────────
-
-
-class _Query:
-    def __init__(self, log: list, rows_by_shape: dict) -> None:
-        self.filters: list[tuple] = []
-        self._log, self._rows = log, rows_by_shape
-
-    def select(self, *_):
-        return self
-
-    def eq(self, column, value):
-        self.filters.append(("eq", column, value))
-        return self
-
-    def is_(self, column, value):
-        self.filters.append(("is", column, value))
-        return self
-
-    def lt(self, column, value):
-        self.filters.append(("lt", column, value))
-        return self
-
-    @property
-    def not_(self):
-        self.filters.append(("not",))
-        return self
-
-    def range(self, *_):
-        return self
-
-    def execute(self):
-        self._log.append(tuple(self.filters))
-        undated = ("is", "last_seen", "null") in self.filters and ("not",) not in self.filters
-        return type("Response", (), {"data": self._rows["undated" if undated else "dated"]})()
-
-
-def test_undated_scraper_row_ages_by_batch_date_and_extension_saves_do_not() -> None:
-    log: list = []
-    rows = {"dated": [{"job_id": "ghost-dated"}], "undated": [{"job_id": "00d34a53997a518d"}]}
-    sb = type("SB", (), {"table": lambda self, name: _Query(log, rows)})()
-
-    ids = trusted_job_lifecycle._fetch_stale_active_ids(sb, 20260907)
-
-    assert ids == ["ghost-dated", "00d34a53997a518d"]
-    undated_filters = log[1]
-    assert ("eq", "ingestion_source", "scraper") in undated_filters
-    assert ("lt", "batch_date", 20260907) in undated_filters
 
 
 # ── Bain (Q7) ────────────────────────────────────────────────────────────────

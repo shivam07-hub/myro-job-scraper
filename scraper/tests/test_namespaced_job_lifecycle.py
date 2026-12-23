@@ -11,6 +11,7 @@ import json
 
 from csv_importer import import_file
 from source_snapshot import finalize_source_snapshot
+from ingest_contract import refuse_what_postgres_refuses
 
 
 class _Query:
@@ -34,6 +35,11 @@ class _Query:
 
     def gt(self, column, value):
         self.rows = [row for row in self.rows if row.get(column) > value]
+        return self
+
+    def is_(self, column, value):
+        assert value == "null"
+        self.rows = [row for row in self.rows if row.get(column) is None]
         return self
 
     def neq(self, column, value):
@@ -79,9 +85,9 @@ class _Db:
         self.tables = {
             "jobs": [dict(row) for row in jobs],
             "job_source_runs": [],
-            "job_listing_observations": [],
         }
         self.writes = 0
+        self.told: list[tuple[str, set[str]]] = []
 
     def table(self, name: str) -> _Query:
         return _Query(self, name)
@@ -89,7 +95,11 @@ class _Db:
     def rpc(self, name: str, params: dict):
         if name == "ingest_job_observations":
             # Insert or rewrite each row; the RPC answers with counts.
+            refuse_what_postgres_refuses(params["p_rows"])
             self.upsert("jobs", params["p_rows"])
+            data = {}
+        elif name == "record_listing_evidence":
+            self.told.append((params["p_kind"], set(params["p_job_ids"])))
             data = {}
         else:
             assert name == "resolve_company_entity"
@@ -175,7 +185,6 @@ def _publish(db: _Db, tmp_path, company: str, job_ids: list[str], run_date: str)
         dry_run=False,
         write_skill_facts=False,
         eligible_job_ids={company: result["job_ids"]},
-        company_scope=company,
     )
 
 
@@ -186,8 +195,7 @@ def test_renamed_job_is_tagged_and_promoted_when_seen(tmp_path) -> None:
 
     renamed = db.job("nokia::29401")
     assert renamed["company_id"] == "nokia-id"
-    assert renamed["listing_confidence"] == "active"
-    assert renamed["confidence_reason"] == "complete_source_seen"
+    assert db.told[0] == ("listed", {"nokia::29401", "100"})
     owner = db.job("29401")
     assert owner["company_name"] == "WESCO"
     assert owner["company_id"] == "wesco-id"
@@ -200,11 +208,7 @@ def test_renamed_job_still_listed_stays_open_on_the_next_run(tmp_path) -> None:
 
     _publish(db, tmp_path, "Nokia", ["29401", "100", "200"], "2026_11_02")
 
-    renamed = db.job("nokia::29401")
-    assert renamed["is_active"] is True
-    assert renamed["listing_confidence"] == "active"
-    assert renamed["consecutive_complete_misses"] == 0
-    assert db.tables["job_listing_observations"] == []
+    assert [kind for kind, _ids in db.told] == ["listed", "listed"]
 
 
 def test_renamed_job_closes_when_missing_from_a_complete_run(tmp_path) -> None:
@@ -213,10 +217,8 @@ def test_renamed_job_closes_when_missing_from_a_complete_run(tmp_path) -> None:
 
     _publish(db, tmp_path, "Nokia", ["100", "200"], "2026_11_02")
 
-    renamed = db.job("nokia::29401")
-    assert renamed["is_active"] is False
-    assert renamed["listing_confidence"] == "closed"
-    assert db.job("29401")["is_active"] is True
+    # Its own id, never WESCO's.
+    assert db.told[-1] == ("missing", {"nokia::29401"})
 
 
 def test_source_run_counts_the_renamed_job(tmp_path) -> None:

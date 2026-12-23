@@ -13,6 +13,7 @@ from postgrest.exceptions import APIError
 from csv_importer import _upsert_jobs
 from schema import MISSING_JD_NOTE, lacks_description
 from source_snapshot import hold_known_descriptions
+from ingest_contract import refuse_what_postgres_refuses
 
 REAL = "Build reliable data platforms using Python and SQL for analytics workloads. Own Airflow DAGs."
 
@@ -63,6 +64,7 @@ class Jobs:
 
     def rpc(self, name, params):
         assert name == "ingest_job_observations"
+        refuse_what_postgres_refuses(params["p_rows"])
         self.rpc_batches.append(params["p_rows"])
         return type("C", (), {"execute": lambda s: type("R", (), {"data": {}})()})()
 
@@ -76,7 +78,7 @@ def test_a_row_with_no_text_becomes_a_sighting_when_myro_already_has_text():
     sb = Jobs({"a": REAL})
     rows, held = hold_known_descriptions(sb, [_row("a", MISSING_JD_NOTE, source_content_hash="x", career_band=None)])
     assert held == 1
-    assert rows == [{"job_id": "a", "last_seen": 20261214, "batch_date": 20261214, "is_active": True}]
+    assert rows == [{"job_id": "a", "last_seen": 20261214, "batch_date": 20261214}]
 
 
 def test_new_jobs_and_jobs_that_never_had_text_are_written_normally():
@@ -132,7 +134,7 @@ def test_the_importer_writes_the_held_row_as_its_own_sighting_batch():
 
     written = [row for batch in sb.rpc_batches for row in batch]
     held = next(r for r in written if r["job_id"] == "had-text")
-    assert set(held) == {"job_id", "last_seen", "batch_date", "is_active"}
+    assert set(held) == {"job_id", "last_seen", "batch_date"}
     for other in ("never", "fresh"):
         row = next(r for r in written if r["job_id"] == other)
         assert "job_description" in row and "source_content_hash" in row

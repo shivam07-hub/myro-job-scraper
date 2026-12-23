@@ -164,16 +164,13 @@ def test_source_only_mixed_fill_and_preserve_does_not_null_llm_summary() -> None
     assert all("job_summary" not in row for row in preserve_batch)
 
 
-def test_finalize_never_calls_retire_rpc(monkeypatch) -> None:
-    """Physical delete is True_Yodha's archive-then-retire. Publish must not delete."""
+def test_finalize_deletes_and_ages_nothing(monkeypatch) -> None:
+    """Removal is True_Yodha's, and so is the 30-day rule: a company that failed
+    here must not decide anything about the others."""
     sb = PostgrestSb()
     monkeypatch.setattr(
         "source_snapshot.sync_import_run",
         lambda *args, **kwargs: {"complete": 1, "partial": 0, "failed": 0},
-    )
-    monkeypatch.setattr(
-        "source_snapshot.delist_stale_jobs",
-        lambda *args, **kwargs: {"cutoff": 1, "candidates": 0, "changed": 0},
     )
 
     summary = finalize_source_snapshot(
@@ -184,158 +181,10 @@ def test_finalize_never_calls_retire_rpc(monkeypatch) -> None:
         eligible_companies={"Stripe"},
         quality_status="ok",
         dry_run=False,
-        company_scope=None,
     )
 
     assert sb.rpc_calls == []
-    assert "retired" not in summary
-
-
-def test_finalize_company_scope_skips_age_delist(monkeypatch) -> None:
-    sb = PostgrestSb()
-    monkeypatch.setattr(
-        "source_snapshot.sync_import_run",
-        lambda *args, **kwargs: {"complete": 1, "partial": 0, "failed": 0},
-    )
-    age_calls = []
-    monkeypatch.setattr(
-        "source_snapshot.delist_stale_jobs",
-        lambda *args, **kwargs: age_calls.append(kwargs) or {"cutoff": 1, "candidates": 0, "changed": 0},
-    )
-
-    summary = finalize_source_snapshot(
-        sb,
-        feed_run_id="run-1",
-        json_files=[],
-        skill_id_map={},
-        eligible_companies={"Stripe"},
-        quality_status="ok",
-        dry_run=False,
-        company_scope="Stripe",
-    )
-
-    assert summary["age_delist"]["skipped"] is True
-    assert age_calls == []
-    assert sb.rpc_calls == []
-    assert "retired" not in summary
-
-
-def test_finalize_failed_imports_skip_age_delist(monkeypatch) -> None:
-    """A failed company's rows are old only because this run could not refresh
-    them, so age proves nothing about those listings."""
-    sb = PostgrestSb()
-    monkeypatch.setattr(
-        "source_snapshot.sync_import_run",
-        lambda *args, **kwargs: {"complete": 1, "partial": 0, "failed": 0},
-    )
-    age_calls = []
-    monkeypatch.setattr(
-        "source_snapshot.delist_stale_jobs",
-        lambda *args, **kwargs: age_calls.append(kwargs) or {"cutoff": 1, "candidates": 0, "changed": 0},
-    )
-
-    summary = finalize_source_snapshot(
-        sb,
-        feed_run_id="run-1",
-        json_files=[],
-        skill_id_map={},
-        eligible_companies={"Stripe"},
-        quality_status="ok",
-        dry_run=False,
-        failed_imports=["Axis Bank/Outputs/2026_10_21/jobs.json"],
-    )
-
-    assert summary["age_delist"] == {"skipped": True, "reason": "failed_imports"}
-    assert age_calls == []
-
-
-def test_finalize_full_scope_runs_age_delist(monkeypatch) -> None:
-    sb = PostgrestSb()
-    sb.rpc_pages = [[]]
-    monkeypatch.setattr(
-        "source_snapshot.sync_import_run",
-        lambda *args, **kwargs: {"complete": 1, "partial": 0, "failed": 0},
-    )
-    monkeypatch.setattr(
-        "source_snapshot.delist_stale_jobs",
-        lambda *args, **kwargs: {"cutoff": 20260808, "candidates": 3, "changed": 3},
-    )
-
-    summary = finalize_source_snapshot(
-        sb,
-        feed_run_id="run-1",
-        json_files=[],
-        skill_id_map={},
-        eligible_companies={"Stripe"},
-        quality_status="ok",
-        dry_run=False,
-        company_scope=None,
-    )
-
-    assert summary["age_delist"]["changed"] == 3
-    assert summary["age_delist"].get("skipped") is not True
-
-
-def test_finalize_records_a_failed_age_delist_instead_of_raising(monkeypatch) -> None:
-    """2026-11-27..29: the age close timed out after every company had
-    published. Raising there skipped the analytics refresh and the Stage A
-    hand-off, which belong to the whole run, not to the age close."""
-    sb = PostgrestSb()
-    monkeypatch.setattr(
-        "source_snapshot.sync_import_run",
-        lambda *args, **kwargs: {"complete": 254, "partial": 9, "failed": 0},
-    )
-
-    def timed_out(*args, **kwargs):
-        raise APIError({
-            "message": "canceling statement due to statement timeout",
-            "code": "57014",
-            "hint": None,
-            "details": None,
-        })
-
-    monkeypatch.setattr("source_snapshot.delist_stale_jobs", timed_out)
-
-    summary = finalize_source_snapshot(
-        sb,
-        feed_run_id="run-1",
-        json_files=[],
-        skill_id_map={},
-        eligible_companies={"Stripe"},
-        quality_status="ok",
-        dry_run=False,
-        company_scope=None,
-    )
-
-    assert summary["complete"] == 254
-    assert summary["age_delist"]["failed"] is True
-    assert "statement timeout" in summary["age_delist"]["error"]
-
-
-def test_finalize_dry_run_does_not_delete(monkeypatch) -> None:
-    sb = PostgrestSb()
-    monkeypatch.setattr(
-        "source_snapshot.sync_import_run",
-        lambda *args, **kwargs: {"complete": 1, "partial": 0, "failed": 0},
-    )
-    monkeypatch.setattr(
-        "source_snapshot.delist_stale_jobs",
-        lambda *args, **kwargs: {"cutoff": 1, "candidates": 0, "changed": 0},
-    )
-
-    summary = finalize_source_snapshot(
-        sb,
-        feed_run_id="run-1",
-        json_files=[],
-        skill_id_map={},
-        eligible_companies=set(),
-        quality_status="ok",
-        dry_run=True,
-        company_scope=None,
-    )
-
-    assert sb.rpc_calls == []
-    assert "retired" not in summary
+    assert summary == {"complete": 1, "partial": 0, "failed": 0}
 
 
 def test_fill_blank_summaries_skips_existing_and_writes_extractive() -> None:

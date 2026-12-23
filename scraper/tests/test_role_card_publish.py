@@ -93,7 +93,7 @@ def test_a_card_row_carries_its_open_postings(monkeypatch):
     written = []
     monkeypatch.setattr(csv_importer, "_namespace_cross_company_collisions", lambda sb, jobs: 0)
     monkeypatch.setattr(csv_importer, "_fetch_existing_summaries", lambda sb, ids: {})
-    monkeypatch.setattr(csv_importer, "ingest_jobs", lambda sb, rows: written.extend(rows) or {})
+    monkeypatch.setattr(csv_importer, "ingest_jobs", lambda sb, rows, **_: written.extend(rows) or {})
     card = fold_into_role_cards([_posting("1"), _posting("2")])[0]
     csv_importer._upsert_jobs(None, [card, _posting("3", text=OFFICER)], 20261130, __import__("collections").Counter(), source_only=True)
     by_id = {r["job_id"]: r for r in written}
@@ -121,8 +121,8 @@ def _lifecycle(monkeypatch, *, prior_good, calls):
         lifecycle, "_write_source_run",
         lambda *a, **kw: calls.append(("source_run", kw["current_count"])) or "source-run-1",
     )
-    monkeypatch.setattr(lifecycle, "_apply_seen", lambda *a, **kw: calls.append("seen"))
-    monkeypatch.setattr(lifecycle, "_apply_missing", lambda *a, **kw: calls.append("missing"))
+    monkeypatch.setattr(lifecycle, "_tag_company", lambda *_: None)
+    monkeypatch.setattr(lifecycle.listing_evidence, "send", lambda sb, kind, ids, **kw: calls.append(kind))
     monkeypatch.setattr(
         lifecycle, "sync_company_postings",
         lambda sb, **kw: calls.append(("postings", len(kw["cards"]), kw["complete"])),
@@ -141,7 +141,7 @@ def test_a_complete_card_run_records_postings_and_closes_missing_ones(monkeypatc
     _lifecycle(monkeypatch, prior_good=100, calls=calls)
     cards = fold_into_role_cards([_posting(str(i)) for i in range(95)])
     assert _run(cards).status == "complete"
-    assert calls == [("source_run", 95), "seen", "missing", ("postings", 1, True)]
+    assert calls == [("source_run", 95), "listed", "missing", ("postings", 1, True)]
 
 
 def test_a_partial_card_run_closes_no_posting(monkeypatch):
@@ -149,7 +149,7 @@ def test_a_partial_card_run_closes_no_posting(monkeypatch):
     _lifecycle(monkeypatch, prior_good=100, calls=calls)
     cards = fold_into_role_cards([_posting(str(i)) for i in range(30)])
     assert _run(cards).status == "partial"
-    assert calls == [("source_run", 30), "seen", ("postings", 1, False)]
+    assert calls == [("source_run", 30), "listed", ("postings", 1, False)]
 
 
 def test_the_lifecycle_uses_the_published_cards_not_the_file_postings(monkeypatch, tmp_path):
