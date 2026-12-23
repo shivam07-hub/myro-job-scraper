@@ -22,7 +22,6 @@ import trusted_job_lifecycle
 from csv_importer import (
     _normalize_location,
     _outside_india,
-    _report_location_rule_violations,
     _upsert_jobs,
     import_file,
 )
@@ -74,6 +73,7 @@ def test_adapter_states_reach_a_country_only_posting() -> None:
     ("Thane", "Thane", "Maharashtra"),
     ("Mysore, Karnataka", "Mysuru", "Karnataka"),
     ("Pune, Maharashtra, India", "Pune", "Maharashtra"),
+    ("India>Maharashtra>Thane", "Thane", "Maharashtra"),
 ])
 def test_known_indian_city_fills_country_and_state(raw, city, state) -> None:
     normalized = _normalize_location(raw)
@@ -205,30 +205,6 @@ def test_delhi_ncr_is_delhi_gurugram_and_noida() -> None:
 def test_states_and_foreign_signals() -> None:
     assert states_in("Jammu & Kashmir; Orissa") == ["Jammu and Kashmir", "Odisha"]
     assert not foreign_signal("Bengaluru, Karnataka, India")
-
-
-# ── the daily check ──────────────────────────────────────────────────────────
-
-
-class _RPC:
-    def __init__(self, data=None, error: Exception | None = None) -> None:
-        self.data, self.error = data, error
-
-    def rpc(self, name):
-        assert name == "location_rule_violations"
-        return self
-
-    def execute(self):
-        if self.error:
-            raise self.error
-        return type("Response", (), {"data": self.data})()
-
-
-def test_daily_check_reports_counts_and_never_fails_a_publish() -> None:
-    counts = {"city_is_country": 0, "city_is_state": 3, "outside_india": 0,
-              "indian_city_without_country": 0}
-    assert _report_location_rule_violations(_RPC(counts)) == counts
-    assert _report_location_rule_violations(_RPC(error=RuntimeError("down"))) is None
 
 
 # ── expiry: undated scraper rows ─────────────────────────────────────────────

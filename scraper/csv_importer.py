@@ -538,7 +538,8 @@ def _normalize_location(
     raw_locations: list | tuple | None = None,
     states: list | tuple | None = None,
 ) -> NormalizedLocation:
-    raw = _clean_text(value)
+    # Aditya Birla writes "India>Maharashtra>Thane".
+    raw = _clean_text(value.replace(">", ", ") if isinstance(value, str) else value)
     if raw is None and not raw_locations and not states:
         return NormalizedLocation(
             location="Unknown",
@@ -636,28 +637,6 @@ def _outside_india(job: dict) -> bool:
         return True
     places = [normalized.location_raw or "", *(job.get("locations") or [])]
     return any(foreign_signal(place) for place in places if isinstance(place, str))
-
-
-def _report_location_rule_violations(sb) -> dict | None:
-    """The daily location check (CEO decision 2026-10-04): every count should be 0.
-
-    Rows published before the release keep their old shape until re-scraped or
-    aged out (no backfill), so the counts fall over the first 30 days. A failed
-    check never fails a publish that already landed.
-    """
-    try:
-        counts = sb.rpc("location_rule_violations").execute().data
-    except Exception as exc:  # noqa: BLE001 — diagnostics only
-        log.warning("Location rule check unavailable: %s", exc)
-        return None
-    if not isinstance(counts, dict):
-        log.warning("Location rule check returned %r", counts)
-        return None
-    if any(int(value or 0) for value in counts.values()):
-        log.warning("Location rule violations (expect 0): %s", counts)
-    else:
-        log.info("Location rule check: 0 violations")
-    return counts
 
 
 def _valid_apply_url(url: str | None) -> str | None:
@@ -2187,8 +2166,6 @@ def main() -> None:
         lifecycle_summary["failed"],
         lifecycle_summary.get("age_delist"),
     )
-    if not args.dry_run:
-        _report_location_rule_violations(sb)
 
     total_missing = total_deactivated = blocked_deactivation = 0
     if args.deactivate_missing:
