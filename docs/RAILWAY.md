@@ -67,8 +67,8 @@ Two things keep it off:
   also covers. Read it with `railway ssh` or `railway volume files`, which need
   a key from `railway ssh keys add`.
 - One company failing to import no longer stops a publish. The others finish,
-  the failed company skips lifecycle so none of its listings close, the age
-  delist is skipped for that run, and publish exits 1 after the Stage A hand-off,
+  the failed company's listings do not change, a `failed` run is recorded for it,
+  and publish exits 1 after the Stage A hand-off,
   so the Railway run still shows as failed. Re-run the publish for that date.
 - Silence detection (no run at all) is True_Yodha's 36-hour staleness alert,
   not Railway's (decision 7).

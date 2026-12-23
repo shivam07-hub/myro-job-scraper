@@ -75,8 +75,8 @@ taxonomy drift.
 - Source-first publication: jobs go live without waiting for AI; summaries,
   role domains and embeddings arrive later as upgrades and never get overwritten
   by a re-scrape.
-- Listing lifecycle: jobs missing from a complete run, or unseen for 30 days,
-  are closed. A partial run demotes nothing.
+- Listing lifecycle: jobs missing from a complete run are closed. A partial run
+  demotes nothing. A job nobody confirmed for 30 days is hidden by True_Yodha.
 - **Self-healing diagnostic:** `diagnose.py` auto-classifies every run's
   0-job companies into buckets (regression / param-suspect / needs-crack /
   blocked / cookie-needed), live-probes the recoverable routes, and proposes

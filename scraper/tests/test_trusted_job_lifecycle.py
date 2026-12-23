@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 import json
+import os
 
 import postgrest_pages
 import trusted_job_lifecycle as lifecycle
-from trusted_job_lifecycle import assess_source_run, missing_transition
+from trusted_job_lifecycle import assess_source_run
 
 
 def test_complete_run_requires_safe_coverage() -> None:
@@ -29,37 +30,14 @@ def test_growth_is_complete_and_coverage_is_capped_for_storage() -> None:
     assert result.coverage_ratio == 1.0
 
 
-def test_one_complete_miss_closes_then_quarantines_the_listing() -> None:
-    now = datetime(2026, 7, 11, 12, tzinfo=timezone.utc)
-
-    first = missing_transition(0, now=now)
-    second = missing_transition(1, now=now)
-
-    assert first.listing_confidence == "closed"
-    assert first.is_active is False
-    assert first.quarantine_until is not None
-    assert (first.quarantine_until - now).total_seconds() == 3600
-    assert second.listing_confidence == "closed"
-    assert second.quarantine_until is None
-
-
-def test_additional_misses_do_not_extend_quarantine() -> None:
-    now = datetime(2026, 7, 11, 12, tzinfo=timezone.utc)
-
-    transition = missing_transition(3, now=now)
-
-    assert transition.listing_confidence == "closed"
-    assert transition.quarantine_until is None
-
-
 def test_source_only_lifecycle_promotes_seen_without_writing_skill_facts(monkeypatch):
     calls = []
     monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "company-1")
     monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: [])
     monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: None)
     monkeypatch.setattr(lifecycle, "_write_source_run", lambda *args, **kwargs: "source-run-1")
-    monkeypatch.setattr(lifecycle, "_apply_seen", lambda *args, **kwargs: calls.append("seen"))
-    monkeypatch.setattr(lifecycle, "_apply_missing", lambda *args, **kwargs: calls.append("missing"))
+    monkeypatch.setattr(lifecycle, "_tag_company", lambda *_: None)
+    monkeypatch.setattr(lifecycle.listing_evidence, "send", lambda sb, kind, ids, **_: calls.append(kind))
     monkeypatch.setattr(
         lifecycle,
         "build_company_skill_facts",
@@ -78,7 +56,7 @@ def test_source_only_lifecycle_promotes_seen_without_writing_skill_facts(monkeyp
     )
 
     assert result.status == "complete"
-    assert calls == ["seen", "missing"]
+    assert calls == ["listed", "missing"]
 
 
 def test_import_run_excludes_rows_not_accepted_by_importer(monkeypatch, tmp_path):
@@ -257,3 +235,53 @@ def test_known_skill_id_page_retries_a_statement_timeout(monkeypatch) -> None:
     monkeypatch.setattr(postgrest_pages, "_sleep", lambda _seconds: None)
 
     assert lifecycle._known_company_skill_ids(_Sb(), "big") == set(range(1, 1501))
+
+
+def _publish_one(monkeypatch, tmp_path, existing, *, marker_at=None):
+    """Drive a company through the lifecycle and return what Myro was told."""
+    folder = tmp_path / "Example" / "Outputs" / "2026_12_21"
+    folder.mkdir(parents=True)
+    path = folder / "jobs.json"
+    path.write_text(json.dumps([{"job_id": "seen", "company_name": "Example"}]), encoding="utf-8")
+    if marker_at:
+        marker = folder / "jobs.complete"
+        marker.touch()
+        os.utime(marker, (marker_at.timestamp(), marker_at.timestamp()))
+    told = {}
+    monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "c1")
+    monkeypatch.setattr(lifecycle, "_tag_company", lambda *_: None)
+    monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: existing)
+    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: 1)
+    monkeypatch.setattr(lifecycle, "_write_source_run", lambda *a, **k: "run-1")
+    monkeypatch.setattr(
+        lifecycle.listing_evidence, "send",
+        lambda sb, kind, ids, *, observed_at, source_run_id: told.update({kind: (sorted(ids), observed_at)}),
+    )
+    lifecycle.sync_import_run(
+        object(), feed_run_id="f1", json_files=[path], skill_id_map={},
+        eligible_companies={"Example"}, quality_status="ok", dry_run=False, write_skill_facts=False,
+    )
+    return told
+
+
+def test_only_a_job_still_shown_can_go_missing(monkeypatch, tmp_path) -> None:
+    told = _publish_one(monkeypatch, tmp_path, [
+        {"job_id": "seen", "listing_confidence": "active", "is_active": True},
+        {"job_id": "gone", "listing_confidence": "active", "is_active": True},
+        {"job_id": "hidden", "listing_confidence": "uncertain", "is_active": True},
+        {"job_id": "half-open", "listing_confidence": "closed", "is_active": True},
+        {"job_id": "closed", "listing_confidence": "closed", "is_active": False},
+    ])
+
+    assert told["listed"][0] == ["seen"]
+    assert told["missing"][0] == ["gone", "half-open", "hidden"]
+
+
+def test_evidence_is_dated_when_the_list_was_read_not_when_it_was_published(monkeypatch, tmp_path) -> None:
+    """A run publishes hours after it reads. Someone who reports the link dead in
+    between is newer, and must win."""
+    read_at = datetime(2026, 12, 21, 1, 8, tzinfo=timezone.utc)
+
+    told = _publish_one(monkeypatch, tmp_path, [], marker_at=read_at)
+
+    assert told["listed"][1] == read_at and told["missing"][1] == read_at

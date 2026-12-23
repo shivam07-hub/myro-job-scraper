@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from lifecycle_writer import _RETRY_DELAYS, _is_statement_timeout
+from listing_evidence import _RETRY_DELAYS, _is_statement_timeout
 
 _MAX_PAGE = 1000
 _sleep = time.sleep

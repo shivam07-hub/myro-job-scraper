@@ -45,6 +45,7 @@ from writer import (
     write_complete_marker,
 )
 from run_checkpoint import RunCheckpoint
+import scrape_outcomes
 from typing import Callable
 from utils import company_slug
 from config import OUTPUT_BASE
@@ -754,6 +755,8 @@ def main():
     summary_path = reports_dir / f"run_summary_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.json"
     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     log.info(f"  Run summary JSON    : {summary_path}")
+    if args.run_date and not validate_mode:
+        scrape_outcomes.write(args.run_date, summary)
     _persist_diagnostics_to_supabase(summary, log)
     _run_self_diagnosis(summary, log)
 

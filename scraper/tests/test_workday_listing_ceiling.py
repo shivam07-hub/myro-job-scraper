@@ -86,20 +86,17 @@ def test_the_mark_reaches_the_published_file_only_when_it_is_true():
 
 
 def _run(monkeypatch, jobs):
-    calls = {"seen": 0, "missing": 0, "written": []}
+    calls = {"listed": 0, "missing": 0, "written": []}
 
-    def seen(*_a, **_k):
-        calls["seen"] += 1
-
-    def missing(*_a, **_k):
-        calls["missing"] += 1
+    def send(_sb, kind, _ids, **_k):
+        calls[kind] += 1
 
     def write_run(sb, **kwargs):
         calls["written"].append(kwargs["assessment"])
         return "run-1"
 
-    monkeypatch.setattr(lifecycle, "_apply_seen", seen)
-    monkeypatch.setattr(lifecycle, "_apply_missing", missing)
+    monkeypatch.setattr(lifecycle.listing_evidence, "send", send)
+    monkeypatch.setattr(lifecycle, "_tag_company", lambda *_: None)
     monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "c1")
     monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: [])
     monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: 2000)
@@ -118,7 +115,7 @@ def test_a_truncated_listing_stamps_what_it_saw_and_closes_nothing(monkeypatch):
     assert result.status == "partial"
     assert result.coverage_ratio == 1.0
     assert "before its end" in result.failure_reason
-    assert calls["seen"] == 1
+    assert calls["listed"] == 1
     assert calls["missing"] == 0
     assert calls["written"] == [result]
 

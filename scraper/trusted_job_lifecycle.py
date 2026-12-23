@@ -13,8 +13,7 @@ from company_skill_rollup import (
     build_company_skill_facts,
     write_company_skill_facts,
 )
-from lifecycle_writer import apply_missing as _apply_missing
-from lifecycle_writer import apply_seen as _apply_seen
+import listing_evidence
 from job_postings import sync_company_postings
 from postgrest_pages import read_all_rows
 
@@ -23,7 +22,6 @@ from postgrest_pages import read_all_rows
 # nothing (decided 2026-10-03; 0.25 let a 1,300/2,523 EY half-list demote
 # 1,129 open jobs).
 MIN_SAFE_COVERAGE = 0.50
-QUARANTINE_AFTER_CLOSE = timedelta(hours=1)
 AGE_STALE_DAYS = 30
 # Two weekly polls: which live jobs a run is measured against once the last
 # complete run is older than AGE_STALE_DAYS.
@@ -38,14 +36,6 @@ class SourceRunAssessment:
     status: str
     coverage_ratio: float | None
     failure_reason: str | None = None
-
-
-@dataclass(frozen=True)
-class MissingTransition:
-    consecutive_misses: int
-    listing_confidence: str
-    is_active: bool
-    quarantine_until: datetime | None = None
 
 
 def assess_source_run(
@@ -69,102 +59,10 @@ def assess_source_run(
     return SourceRunAssessment("complete", round(coverage, 6))
 
 
-def missing_transition(
-    previous_misses: int,
-    *,
-    now: datetime | None = None,
-) -> MissingTransition:
-    """One complete miss closes the listing. Later misses do not move the clock."""
-    misses = max(0, previous_misses) + 1
-    timestamp = now or datetime.now(timezone.utc)
-    if misses == 1:
-        return MissingTransition(
-            misses, "closed", False, timestamp + QUARANTINE_AFTER_CLOSE
-        )
-    return MissingTransition(misses, "closed", False, None)
-
-
 def stale_last_seen_cutoff(*, days: int = AGE_STALE_DAYS, today: datetime | None = None) -> int:
-    """Integer YYYYMMDD: last_seen values older than this are ghost listings."""
+    """Integer YYYYMMDD: a job last seen before this was not seen in ``days``."""
     day = (today or datetime.now(timezone.utc)).date()
     return int((day - timedelta(days=days)).strftime("%Y%m%d"))
-
-
-def delist_stale_jobs(
-    sb: Any,
-    *,
-    days: int = AGE_STALE_DAYS,
-    dry_run: bool = False,
-    today: datetime | None = None,
-) -> dict[str, int]:
-    """Age backstop: hide jobs not seen in ``days`` (25–30 max; default 30).
-
-    Presence-based close (one complete miss) is the primary clock for
-    companies in this run. This catches companies that never appeared in a
-    later folder — the ghost-job path. A scraper row with NULL last_seen
-    predates the last_seen column and ages by its batch_date instead; without
-    that, an April 2026 Accenture ghost stayed live forever. Extension saves
-    (``ingestion_source != 'scraper'``) are never aged here.
-    """
-    cutoff = stale_last_seen_cutoff(days=days, today=today)
-    ids = _fetch_stale_active_ids(sb, cutoff)
-    result = {"cutoff": cutoff, "candidates": len(ids), "changed": 0}
-    if dry_run or not ids:
-        return result
-    moment = today or datetime.now(timezone.utc)
-    timestamp = moment.isoformat()
-    eligible_at = (moment + QUARANTINE_AFTER_CLOSE).isoformat()
-    payload = {
-        "is_active": False,
-        "listing_confidence": "closed",
-        "confidence_reason": f"last_seen_older_than_{days}_days",
-        "lifecycle_updated_at": timestamp,
-        "quarantined_at": timestamp,
-        "quarantine_until": eligible_at,
-        "deletion_eligible_at": eligible_at,
-        "retired_at": timestamp,
-    }
-    changed = 0
-    for i in range(0, len(ids), _BATCH_SIZE):
-        chunk = ids[i:i + _BATCH_SIZE]
-        sb.table("jobs").update(payload).in_("job_id", chunk).execute()
-        changed += len(chunk)
-    result["changed"] = changed
-    log.info(
-        "Age delist: last_seen < %s → %s inactive",
-        cutoff,
-        changed,
-    )
-    return result
-
-
-def _fetch_stale_active_ids(sb: Any, cutoff: int) -> list[str]:
-    ids: list[str] = []
-    seen: set[str] = set()
-    for undated in (False, True):
-        page = 0
-        while True:
-            query = sb.table("jobs").select("job_id").eq("is_active", True)
-            if undated:
-                query = (
-                    query.is_("last_seen", "null")
-                    .eq("ingestion_source", "scraper")
-                    .lt("batch_date", cutoff)
-                )
-            else:
-                query = query.not_.is_("last_seen", "null").lt("last_seen", cutoff)
-            batch = (
-                query.range(page * _PAGE_SIZE, (page + 1) * _PAGE_SIZE - 1).execute()
-            ).data or []
-            for row in batch:
-                job_id = str(row.get("job_id") or "")
-                if job_id and job_id not in seen:
-                    seen.add(job_id)
-                    ids.append(job_id)
-            if len(batch) < _PAGE_SIZE:
-                break
-            page += 1
-    return ids
 
 
 def sync_import_run(
@@ -185,6 +83,7 @@ def sync_import_run(
         eligible_companies,
         eligible_job_ids=eligible_job_ids,
     )
+    read_times = _listed_at_by_company(json_files, eligible_companies)
     # A role-card company published cards, not the postings in its jobs.json.
     for company, cards in (role_cards or {}).items():
         if company in eligible_companies:
@@ -200,6 +99,7 @@ def sync_import_run(
             quality_status=quality_status,
             dry_run=dry_run,
             write_skill_facts=write_skill_facts,
+            read_at=read_times.get(company),
         )
         summary[result.status] += 1
     return summary
@@ -215,6 +115,7 @@ def sync_company_run(
     quality_status: str,
     dry_run: bool,
     write_skill_facts: bool = True,
+    read_at: datetime | None = None,
 ) -> SourceRunAssessment:
     current_ids = {str(job.get("job_id")) for job in jobs if job.get("job_id")}
     observed = observed_postings(jobs)
@@ -222,6 +123,7 @@ def sync_company_run(
         return assess_source_run(current_count=observed, prior_good_count=None)
 
     company_id = _resolve_company(sb, company)
+    _tag_company(sb, current_ids, company_id)
     existing = _fetch_company_jobs(sb, company_id)
     now = datetime.now(timezone.utc)
     prior_good = _prior_good_count(sb, company_id, existing, now)
@@ -266,17 +168,21 @@ def sync_company_run(
         write_company_skill_facts(
             sb, facts, source_run_id=source_run_id, batch_size=_BATCH_SIZE
         )
-    _apply_seen(
-        sb,
-        existing,
-        current_ids,
-        company_id=company_id,
-        source_run_id=source_run_id,
-        now=now,
+    observed_at = read_at or now
+    listing_evidence.send(
+        sb, "listed", current_ids, observed_at=observed_at, source_run_id=source_run_id
     )
     if assessment.status == "complete":
-        _apply_missing(
-            sb, existing, current_ids, source_run_id=source_run_id, now=now
+        listing_evidence.send(
+            sb,
+            "missing",
+            (
+                row["job_id"] for row in existing
+                if row.get("job_id") not in current_ids
+                and not (row.get("listing_confidence") == "closed" and row.get("is_active") is False)
+            ),
+            observed_at=observed_at,
+            source_run_id=source_run_id,
         )
     cards = [job for job in jobs if "_postings" in job]
     if cards:
@@ -330,6 +236,74 @@ def _load_company_jobs(
     return grouped
 
 
+def _company_in(path: Path) -> str | None:
+    """The company a jobs.json belongs to, as its rows name it."""
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(rows, list):
+        return None
+    fallback = path.parent.parent.parent.name
+    return str((rows[0].get("company_name") if rows else fallback) or fallback)
+
+
+def listed_at(json_path: Path) -> datetime | None:
+    """When this company's list was read: the moment its scrape was marked complete.
+
+    jobs.json itself is rewritten later by the matching-facts step, so its own
+    time is not it. None for an old folder with no marker.
+    """
+    marker = json_path.with_name("jobs.complete")
+    if not marker.exists():
+        return None
+    return datetime.fromtimestamp(marker.stat().st_mtime, tz=timezone.utc)
+
+
+def _listed_at_by_company(
+    json_files: list[Path], eligible_companies: set[str]
+) -> dict[str, datetime]:
+    found: dict[str, datetime] = {}
+    for path in json_files:
+        read_at = listed_at(path)
+        company = _company_in(path) if read_at else None
+        if read_at and company in eligible_companies:
+            found[company] = min(read_at, found.get(company, read_at))
+    return found
+
+
+def record_failed_run(
+    sb: Any,
+    *,
+    feed_run_id: str,
+    company: str,
+    provider: str,
+    reason: str,
+    blocked: bool = False,
+    run_marker: int | None = None,
+) -> None:
+    """A company that was tried and published nothing. Without this row it is
+    indistinguishable from one that was never tried."""
+    now = datetime.now(timezone.utc).isoformat()
+    provider = (provider or "unknown").strip().lower() or "unknown"
+    sb.table("job_source_runs").upsert(
+        {
+            "feed_run_id": feed_run_id,
+            "company_name": company,
+            "source_key": provider,
+            "provider": provider,
+            "started_at": now,
+            "completed_at": now,
+            "status": "blocked" if blocked else "failed",
+            "observed_count": 0,
+            "run_marker": run_marker,
+            "failure_reason": reason[:500],
+            "metadata": {"pipeline": "csv_importer"},
+        },
+        on_conflict="feed_run_id,company_name,source_key",
+    ).execute()
+
+
 def _published_rows(
     rows: list[Any], published: dict[str, str] | None
 ) -> Iterator[dict[str, Any]]:
@@ -360,12 +334,22 @@ def _resolve_company(sb: Any, company: str) -> str:
     return str(data)
 
 
+def _tag_company(sb: Any, job_ids: set[str], company_id: str) -> None:
+    """Give untagged jobs their company. One without it is never compared, so it
+    could never be found missing."""
+    ids = sorted(job_ids)
+    for start in range(0, len(ids), _BATCH_SIZE):
+        sb.table("jobs").update({"company_id": company_id}).in_(
+            "job_id", ids[start:start + _BATCH_SIZE]
+        ).is_("company_id", "null").execute()
+
+
 def _fetch_company_jobs(sb: Any, company_id: str) -> list[dict[str, Any]]:
     # Keyset pages ride idx_jobs_company_id_job_id
     # (sql/add_jobs_company_id_job_id_index.sql).
     return read_all_rows(
         lambda: sb.table("jobs").select(
-            "job_id,is_active,last_seen,listing_confidence,consecutive_complete_misses"
+            "job_id,is_active,last_seen,listing_confidence"
         ).eq("company_id", company_id),
         order_column="job_id",
         page_size=_PAGE_SIZE,
