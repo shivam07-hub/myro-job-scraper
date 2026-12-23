@@ -501,6 +501,7 @@ Confirmed blocked: Engie, GE Aerospace, Ford, Medtronic, Inspire Brands, Hitachi
 - A run that sees under 50% of a company's last complete count is partial and closes nothing. Once that count is over 30 days old, the measure becomes the live jobs seen in the last 14 days (2026-12-23), so a company that shrank for good recovers and a blocked run still closes nothing.
 - Very large hirers become role prep, not full listings (Kotak, Wipro, EY, Tata Capital).
 - No Supabase compute upgrade; fix database load in code.
+- A country or a state is never a city, and Myro is India-only: a posting is dropped only when it is positively outside India (decided 2026-10-04). Places live in `location_vocab.py` and `india_cities.json`; after editing the cities, run `python location_vocab.py --write-seed` and apply the seed file.
 - Dream Sports stays parked; recheck its careers page monthly.
 - The staleness alert lives in True_Yodha and must allow more than 7 days, because the poll is weekly.
 
@@ -512,7 +513,7 @@ Confirmed blocked: Engie, GE Aerospace, Ford, Medtronic, Inspire Brands, Hitachi
 
 **3. ICICI Bank and BNP Paribas need a key on Railway.** Both are read through one Firecrawl render a week (1 credit each; 26 and 504 jobs on 2026-12-23). `FIRECRAWL_CLOUD_API_KEY` is not set on the `daily-poll` service, so both stay empty until the owner adds it.
 
-**4. Location release, built and never shipped.** Branch `claude/blissful-mclean-a9f285` (2026-10-11, about 2,600 lines, tests included) makes sure a country or a state is never stored as a city. The database half has been live since 2026-10-07. The branch is ten weeks behind `main` and touches readers that have changed since. It also needs `True_Yodha` branch `claude/location-states`. Owner decides whether it still ships.
+**4. After Monday's run: check the location rules landed.** Merged on 2026-12-23. Measured on all 69,189 live jobs before merging: 532 are outside India (LTIMindtree 457, Mphasis 72, Microsoft 3) and should leave the feed; about 11,000 labels such as "India, India" become "India — city not specified"; 54,214 rows get their state filled in. That run writes far more than usual once, and about 16,000 jobs are re-embedded on the laptop afterwards.
 
 **5. About 59 active companies published nothing in the three weekly runs to 2026-12-21.** 25 are Workday, 12 of them with live jobs still showing (item 1). Not Workday, so likely fixable: ServiceNow (75 jobs until 2026-11-30), Rippling (107 until 11-14), Visa, Societe Generale, Tech Mahindra, Persistent, Nykaa, Kearney, Virtusa, Juspay, Confluent, Thoughtworks, Storable, Binance, Sanas, Simon-Kucher. A company may simply have moved to another board, as MoEngage did. Samvardhana Motherson was added on 2026-12-23 but its site answered 403 to every request that day.
 
