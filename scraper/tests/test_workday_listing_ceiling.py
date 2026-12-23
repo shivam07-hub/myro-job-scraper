@@ -102,7 +102,7 @@ def _run(monkeypatch, jobs):
     monkeypatch.setattr(lifecycle, "_apply_missing", missing)
     monkeypatch.setattr(lifecycle, "_resolve_company", lambda sb, company: "c1")
     monkeypatch.setattr(lifecycle, "_fetch_company_jobs", lambda sb, company_id: [])
-    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda sb, company_id: 2000)
+    monkeypatch.setattr(lifecycle, "_prior_good_count", lambda *_: 2000)
     monkeypatch.setattr(lifecycle, "_write_source_run", write_run)
     result = lifecycle.sync_company_run(
         object(), feed_run_id="f1", company="Accenture", jobs=jobs,

@@ -21,7 +21,7 @@ from bs4 import BeautifulSoup
 from config import REQUEST_TIMEOUT
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, is_transport_failure, is_transport_status
 from schema import Portal
-from utils import is_india, strip_html, job_hash
+from utils import is_india_listing_place, strip_html, job_hash
 
 _log = logging.getLogger("mirror")
 
@@ -32,22 +32,6 @@ _HEADERS = {
 }
 
 _POSTING_ID_RE = re.compile(r"/(\d{6,})/?$")
-# Jobs2Web commonly uses ", IN" as the India country code. Keep this stricter
-# than a plain word-boundary match so Indiana/US locations do not leak in.
-_IN_COUNTRY_TOKEN_RE = re.compile(r"(?:,\s*IN(?:\s*,|\s*$)|\bIndia\b)", re.IGNORECASE)
-
-
-def _is_india_listing_location(text: str) -> bool:
-    """Accept Jobs2Web India tokens while avoiding Indiana/US false positives."""
-    s = (text or "").strip()
-    if not s:
-        return False
-    if s.upper() == "IN":
-        return True
-    tokens = [tok.strip(" ,") for tok in s.split()]
-    if tokens and all(tok.upper() == "IN" for tok in tokens):
-        return True
-    return bool(is_india(s) or _IN_COUNTRY_TOKEN_RE.search(s))
 
 
 class SAPJobs2WebHTMLProvider:
@@ -262,7 +246,7 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
             # expensive per-job detail fetch.
             listing_loc = (row.get("listing_location") or "").strip()
             if india_only and listing_loc:
-                if not _is_india_listing_location(listing_loc):
+                if not is_india_listing_place(listing_loc):
                     continue
 
             detail_url = urljoin(endpoint, row["href"])
@@ -278,7 +262,7 @@ def _scrape_sap_jobs2web_html(portal: Portal, max_jobs: int | None = None) -> li
             if india_only:
                 loc_check = f"{loc} {detail.get('location','')}"
                 # Jobs2Web list rows usually include country code token "IN".
-                if not _is_india_listing_location(loc_check):
+                if not is_india_listing_place(loc_check):
                     continue
 
             jid = str(detail.get("job_id") or "").strip()

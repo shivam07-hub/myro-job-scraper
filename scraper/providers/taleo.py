@@ -20,7 +20,7 @@ from bs4 import BeautifulSoup
 from config import REQUEST_TIMEOUT
 from providers.base import ProviderResult, ScrapeReason
 from schema import Portal
-from utils import is_india, strip_html
+from utils import is_india, is_india_listing_place, strip_html
 
 _log = logging.getLogger("mirror")
 _PAGE_SIZE = 100
@@ -94,7 +94,7 @@ def _scrape_taleo(portal: Portal, max_jobs: int | None = None) -> list[dict] | N
         country = item.get("country") or ""
         loc = f"{city}, {country}".strip(", ")
 
-        if india_only and not is_india(loc):
+        if india_only and not is_india_listing_place(loc):
             continue
 
         jid = str(item.get("id") or "")

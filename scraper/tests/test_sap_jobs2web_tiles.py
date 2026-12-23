@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from providers.sap_jobs2web_html import _extract_rows, _is_india_listing_location
+from providers.sap_jobs2web_html import _extract_rows
+from utils import is_india_listing_place
 
 
 def _section(job: str, view: str, field: str, label: str, value: str) -> str:
@@ -41,8 +42,8 @@ def test_career_site_builder_tiles_parse_once_each_with_location() -> None:
     ]
     assert rows[0]["title"] == "Engineer - Mechanical"
     assert rows[0]["listing_location"] == "India, Sikkim, Rangpo"
-    assert _is_india_listing_location(rows[0]["listing_location"])
-    assert not _is_india_listing_location(rows[2]["listing_location"])
+    assert is_india_listing_place(rows[0]["listing_location"])
+    assert not is_india_listing_place(rows[2]["listing_location"])
 
 
 def test_table_layout_still_wins_when_present() -> None:
@@ -55,3 +56,9 @@ def test_table_layout_still_wins_when_present() -> None:
     rows = _extract_rows(html)
     assert [r["href"] for r in rows] == ["/job/Bangalore-X/123456/"]
     assert rows[0]["listing_location"] == "Bangalore, IN"
+
+
+def test_a_bare_country_code_and_a_misspelt_city_are_india() -> None:
+    # ANZ Bank lists "IN" and "Bangaluru, IN"; both were dropped.
+    assert is_india_listing_place("IN") and is_india_listing_place("Bangaluru, IN")
+    assert not is_india_listing_place("Gary, Indiana, US")

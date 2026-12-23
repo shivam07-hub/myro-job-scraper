@@ -176,6 +176,7 @@ def test_direct_endpoint_routes() -> None:
         "Flipkart": "turbohire",
         "Navi Technologies": "turbohire",
         "Marico": "sensehq",
+        "MoEngage": "kula",
         "CDSL": "cdsl_careers",
     }
     for company, ats in expected.items():

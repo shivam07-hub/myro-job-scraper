@@ -62,6 +62,7 @@ from providers.msci_algolia import MsciAlgoliaProvider
 from providers.meta_graphql import MetaGraphQLProvider
 from providers.peoplestrong import PeopleStrongProvider
 from providers.sensehq import SenseHQProvider
+from providers.kula import KulaProvider
 from providers.turbohire import TurboHireProvider
 from providers.ubs_brassring import UBSBrassRingProvider
 from providers.virtusa_firecrawl import VirtusaFirecrawlProvider
@@ -134,6 +135,7 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "meta_graphql": MetaGraphQLProvider(),
     "peoplestrong": PeopleStrongProvider(),
     "sensehq": SenseHQProvider(),
+    "kula": KulaProvider(),
     "turbohire": TurboHireProvider(),
     "ubs_brassring": UBSBrassRingProvider(),
     "virtusa_firecrawl": VirtusaFirecrawlProvider(),

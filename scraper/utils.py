@@ -37,6 +37,24 @@ def is_india(location: str) -> bool:
     return bool(_INDIA_RE.search(loc))
 
 
+# Jobs2Web commonly uses ", IN" as the India country code. Keep this stricter
+# than a plain word-boundary match so Indiana/US locations do not leak in.
+_IN_COUNTRY_TOKEN_RE = re.compile(r"(?:,\s*IN(?:\s*,|\s*$)|\bIndia\b)", re.IGNORECASE)
+
+
+def is_india_listing_place(text: str) -> bool:
+    """Accept SAP Jobs2Web India tokens while avoiding Indiana/US false positives."""
+    s = (text or "").strip()
+    if not s:
+        return False
+    if s.upper() == "IN":
+        return True
+    tokens = [tok.strip(" ,") for tok in s.split()]
+    if tokens and all(tok.upper() == "IN" for tok in tokens):
+        return True
+    return bool(is_india(s) or _IN_COUNTRY_TOKEN_RE.search(s))
+
+
 # ── HTML stripping ────────────────────────────────────────────────────────────
 
 class _Stripper(HTMLParser):
