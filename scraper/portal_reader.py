@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 from config import PORTALS_PATH
 from schema import Portal
+from utils import workday_host
 
 # ── Industry lookup — loaded lazily from company_industries.json ──────────────
 # Edit company_industries.json to add/update mappings — no Python change needed.
@@ -202,7 +203,7 @@ def _workday(rows) -> list[Portal]:
         if not tenant or '⚠️' in tenant or not instance or '⚠️' in career_site or not career_site:
             continue
         base = (
-            f"https://{tenant}.{instance}.myworkdayjobs.com"
+            f"https://{workday_host(tenant, instance)}"
             f"/wday/cxs/{tenant}/{career_site}/jobs"
         )
         company = r.get('Company', '').strip()

@@ -92,3 +92,17 @@ def test_scrape_publishes_site_qualified_url(monkeypatch):
         "https://accenture.wd103.myworkdayjobs.com/AccentureCareers/job/"
         "Chennai/Custom-Software-Engineer_R00336753"
     )
+
+
+# ── A tenant with no pod in its address (NXP, 2026-12-24) ─────────────────────
+
+
+def test_a_tenant_with_no_pod_is_read_and_linked_at_its_own_address():
+    from portal_reader import parse_portals
+
+    nxp = next(p for p in parse_portals() if p["company"] == "NXP Semiconductors")
+
+    assert nxp["endpoint"] == "https://nxp.myworkdayjobs.com/wday/cxs/nxp/careers/jobs"
+    assert _workday_public_url(nxp, "/job/Pune/Design-Verification-Engineer_R-10067464") == (
+        "https://nxp.myworkdayjobs.com/careers/job/Pune/Design-Verification-Engineer_R-10067464"
+    )

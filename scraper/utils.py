@@ -115,6 +115,17 @@ def job_hash(title: str, url: str) -> str:
 _REQ_TAIL = re.compile(r'_([A-Za-z]{1,5}\d{4,})$')
 
 
+def workday_host(tenant: str, instance: str) -> str:
+    """The host a Workday tenant answers on.
+
+    Usually `<tenant>.<pod>.myworkdayjobs.com`. NXP moved to an address with no
+    pod in November 2026 and the old one answers 422 to everything, so its jobs
+    went unread for six weeks. KNOWN_PORTALS writes that pod as `none`.
+    """
+    pod = "" if instance.strip().lower() == "none" else f".{instance.strip()}"
+    return f"{tenant}{pod}.myworkdayjobs.com"
+
+
 def workday_req_id(posting: dict, external_path: str) -> str | None:
     """Company requisition id for a Workday CXS posting.
 

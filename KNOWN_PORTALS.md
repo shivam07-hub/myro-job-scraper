@@ -109,7 +109,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Broadcom | https://careers.broadcom.com/careers?query=&location=India | broadcom | wd1 | ⚠️ career_site unconfirmed | ? | 🟡 Workday suspected — all career_site slugs 404; broadcom.wd1 tenant confirmed; correct slug TBD (try: External, BroadcomCareers, BCICareers); FC-blocked; probed 2026-04-19 |
 | 3M | https://www.3m.com/3M/en_US/careers-us/ | 3m | wd1 | Search | 81 | ✅ working — 81 India jobs, 100% JD; facet=Location_Country; scraped 2026-04-19 |
 | Pfizer | https://www.pfizerltd.co.in/careers | pfizer | wd1 | PfizerCareers | 26 | ✅ ADDED 2026-11-06 — Pfizer India careers points to the global Workday board; CXS 200; `Location_Country` India facet (26 jobs: Chennai, Goa, Delhi, Mumbai…) auto-discovered on first run |
-| NXP Semiconductors | https://careers.nxp.com | nxp | wd3 | careers | 161 | ✅ working — 161 India jobs, 100% JD; facet=Location_Country; scraped 2026-04-19 |
+| NXP Semiconductors | https://www.nxp.com/company/about-nxp/careers:CAREERS | nxp | none | careers | 182 | ✅ MOVED 2026-12-24 — now `nxp.myworkdayjobs.com`, no pod; `nxp.wd3` answers 422 to everything since 2026-11-08. 182 India jobs; facet=Location_Country |
 | Autodesk | https://careers.autodesk.com | autodesk | wd1 | Ext | 111 | ✅ working — 111 India jobs, 100% JD; facet=locationCountry; scraped 2026-04-19 |
 | Roche | https://careers.roche.com | roche | wd3 | roche-ext | 1 | 🔴 only 1 India job — low volume, skip; locations facet uuid=54c59631...; verified 2026-04-19 |
 | ING Bank | https://careers.ing.com | ing | wd3 | ICSGBLCOR | 0 | 🔴 no India locations in ICSGBLCOR portal; skip; verified 2026-04-19 |

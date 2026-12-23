@@ -58,7 +58,7 @@ class Portal(TypedDict, total=False):
 
     # Workday-specific
     tenant:               str
-    instance:             str        # wd1 | wd3 | wd5 …
+    instance:             str        # wd1 | wd3 | wd5 … | none (no pod in the host)
     career_site:          str        # career site slug in Workday URL
     workday_search_text:  str        # use searchText= filter (no India UUID)
     workday_facet_param:  str        # locationCountry | locations | locationHierarchy1 …

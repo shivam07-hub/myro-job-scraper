@@ -17,7 +17,7 @@ from config import REQUEST_TIMEOUT, WORKDAY_PAGE_SIZE, WORKDAY_MAX_JOBS, WORKDAY
 from providers._description_reuse import CACHED, FETCHED, DescriptionReuse, Posting, Read
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from location_vocab import is_country_name, location_fields
-from utils import is_india, job_hash, strip_html, workday_req_id
+from utils import is_india, job_hash, strip_html, workday_host, workday_req_id
 from scrape_select import select_for_cap
 
 _REGISTRY_PATH = Path(__file__).parent.parent / "workday_registry.json"
@@ -69,7 +69,7 @@ def _workday_public_url(portal: Portal, external_path: str) -> str:
     path = "/" + "/".join(segments)
     if parsed.path.endswith("/"):
         path += "/"
-    host = f"{tenant}.{instance}.myworkdayjobs.com"
+    host = workday_host(tenant, instance)
     return urlunsplit(("https", host, path, parsed.query, parsed.fragment))
 
 
@@ -249,6 +249,7 @@ def scrape_workday(
     jobs, offset, page_num = [], 0, 0
     seen_ids: set[str] = set()
     truncated = False
+    stubs = 0
     while True:
         if not india_only:
             facets = {}
@@ -288,6 +289,11 @@ def scrape_workday(
             if jid:
                 seen_ids.add(jid)
             new_on_page += 1
+            if not str(p.get('title') or '').strip() or not ext:
+                # Workday lists a few entries that are only a requisition id: no
+                # title, no page. 122 of them were live on Myro as blank jobs.
+                stubs += 1
+                continue
 
             url = _workday_public_url(portal, ext)
             loc = _workday_location(p.get('locationsText') or p.get('primaryLocation', ''), ext)
@@ -332,6 +338,8 @@ def scrape_workday(
             break
         offset += WORKDAY_PAGE_SIZE
 
+    if stubs:
+        _log.info(f"    [WORKDAY] {company}: {stubs} entries with no title or page skipped")
     if truncated:
         for job in jobs:
             job['listing_truncated'] = True
@@ -467,7 +475,7 @@ def _fetch_workday_jds(jobs: list[dict], portal: Portal, limit: int | None = Non
 
     company = portal.get('company', '')
     career_site = portal.get('career_site', '')
-    cxs_base = f"https://{tenant}.{instance}.myworkdayjobs.com/wday/cxs/{tenant}/{career_site}"
+    cxs_base = f"https://{workday_host(tenant, instance)}/wday/cxs/{tenant}/{career_site}"
     _log.info(f"    Reading JDs for {len(to_fetch)}/{len(jobs)} jobs via Workday CXS API...")
 
     reuse = DescriptionReuse.load(
