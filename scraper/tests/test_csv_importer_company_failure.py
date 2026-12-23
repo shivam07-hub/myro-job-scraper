@@ -69,6 +69,7 @@ def publish(monkeypatch, tmp_path):
     monkeypatch.setattr(csv_importer, "_assert_location_audit_contract", lambda *_: None)
     monkeypatch.setattr(csv_importer, "_jobs_missing_forward_enrichment_columns", lambda: [])
     monkeypatch.setattr(csv_importer, "_jobs_has_locations_column", lambda: True)
+    monkeypatch.setattr(csv_importer, "_jobs_has_location_states_column", lambda: True)
     monkeypatch.setattr(csv_importer, "_jobs_missing_card_columns", lambda: [])
     monkeypatch.setattr(csv_importer, "_write_location_audit", fake_audit)
     monkeypatch.setattr(csv_importer, "_refresh_analytics_snapshot", lambda: None)
