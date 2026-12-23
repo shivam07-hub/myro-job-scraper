@@ -81,6 +81,25 @@ def test_a_row_with_no_text_becomes_a_sighting_when_myro_already_has_text():
     assert rows == [{"job_id": "a", "last_seen": 20261214, "batch_date": 20261214}]
 
 
+def test_a_held_row_still_brings_the_new_link_and_nothing_derived_from_text():
+    """NXP moved to a new address. Its jobs whose text could not be read kept the
+    old link, which opens an error page."""
+    moved = "https://nxp.myworkdayjobs.com/careers/job/Pune/Engineer_R-1"
+    row = _row("a", MISSING_JD_NOTE, apply_url=moved, source_url="https://nxp.myworkdayjobs.com/x",
+               source_content_hash="x", career_band=None, seniority_level="mid", job_summary="s")
+
+    (held,), _count = hold_known_descriptions(Jobs({"a": REAL}), [row])
+
+    assert held["apply_url"] == moved
+    assert set(held) == {"job_id", "apply_url", "source_url", "last_seen", "batch_date"}
+
+
+def test_an_empty_link_never_replaces_a_real_one():
+    (held,), _count = hold_known_descriptions(Jobs({"a": REAL}), [_row("a", MISSING_JD_NOTE, apply_url="", source_url=None)])
+
+    assert set(held) == {"job_id", "last_seen", "batch_date"}
+
+
 def test_new_jobs_and_jobs_that_never_had_text_are_written_normally():
     sb = Jobs({"never": MISSING_JD_NOTE})
     incoming = [_row("new", MISSING_JD_NOTE), _row("never", MISSING_JD_NOTE)]

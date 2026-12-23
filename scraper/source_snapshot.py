@@ -104,9 +104,11 @@ def ingest_jobs(sb: Any, rows: list[dict], *, listed_at: str | None = None) -> C
     return totals
 
 
-# A posting with no description this run is evidence it is still open, nothing
-# more: these are the only columns such a row may change on a job that exists.
-_SIGHTING_KEYS = ("job_id", "last_seen", "batch_date")
+# What a posting with no description this run still tells us: it is open, and
+# where to apply. Both come from the company's list. NXP moved its site and 24
+# live jobs kept opening the old address until this carried the link
+# (2026-12-24). Nothing derived from the description may be here.
+_SIGHTING_KEYS = ("job_id", "apply_url", "source_url", "last_seen", "batch_date")
 _HELD_LOOKUP_PAGE = 100
 
 
@@ -137,7 +139,8 @@ def hold_known_descriptions(sb: Any, rows: list[dict]) -> tuple[list[dict], int]
     read was blocked, failed, or the page has none) must not overwrite a real
     description, nor the hashes, band, seniority and summary computed from the
     placeholder. If the job already holds a real description, the row becomes a
-    sighting only: it stays open, and everything else is left as it was. A new
+    sighting only: it stays open, its link is kept current, and everything else is
+    left as it was. A new
     job, or one that never had text, is written normally.
 
     Returns the rows to write and how many were held. Fails if the lookup
@@ -153,7 +156,8 @@ def hold_known_descriptions(sb: Any, rows: list[dict]) -> tuple[list[dict], int]
     held = 0
     for row in rows:
         if str(row.get("job_id")) in holding and lacks_description(row.get("job_description")):
-            out.append({key: row[key] for key in _SIGHTING_KEYS if key in row})
+            # An empty link is a link we did not get, never a reason to drop one.
+            out.append({key: row[key] for key in _SIGHTING_KEYS if row.get(key) not in (None, "")})
             held += 1
         else:
             out.append(row)
