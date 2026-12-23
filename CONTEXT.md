@@ -48,7 +48,7 @@ _Avoid_: skill profile, job_skills, taxonomy
 
 - A **Source snapshot writer** publishes one **Source snapshot** per company in the run, then performs **Feed close**
 - A **Model-owned field** is never written by a **Source snapshot** except first-fill empty `job_summary`
-- A **Source snapshot** row that carries an **Unread description** is written as a sighting only when the job already holds a real description; a new job, or one that never had text, is written in full
+- A **Source snapshot** row that carries an **Unread description** is written as a sighting (that it is open, and its current link) when the job already holds a real description; a new job, or one that never had text, is written in full
 - Providers decide each posting's description through one module (`DescriptionReuse.describe` / `describe_all`): reuse it, share it, read it, or carry it; a provider supplies only how to read one posting
 - A nightly **Source snapshot** publish leaves **Company skill demand** unchanged. A complete full import refreshes it.
 
