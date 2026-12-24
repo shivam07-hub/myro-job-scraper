@@ -138,8 +138,6 @@ def _section_portals(header: str, lines: list[str]) -> list[dict]:
         return _icims_custom(rows)
     if 'DARWINBOX' in h:
         return _darwinbox(rows)
-    if 'MYNEXTHIRE' in h:
-        return _mynexthire(rows)
     if 'SPIRE2GROW' in h:
         return _spire2grow(rows)
     if 'ZWAYAM' in h:
@@ -994,32 +992,6 @@ def _darwinbox(rows) -> list[Portal]:
             'js_required': False,
             'status':     status,
             'industry':   _industry(company),
-        })
-    return out
-
-
-def _mynexthire(rows) -> list[Portal]:
-    """MyNextHire ATS — POST per-category API; workspaceid + tenant from portal config."""
-    out = []
-    for r in rows:
-        status = r.get('Status', '')
-        if not _is_active(status):
-            continue
-        company     = r.get('Company', '').strip()
-        careers_url = r.get('Careers URL', '').strip()
-        tenant      = r.get('Tenant Domain', '').strip()
-        if not careers_url:
-            continue
-        out.append({
-            'company':                  company,
-            'ats':                      'mynexthire',
-            'endpoint':                 careers_url,
-            'careers_url':              careers_url,
-            'mynexthire_tenant':        tenant,
-            'js_required':              False,
-            'india_only':               True,
-            'status':                   status,
-            'industry':                 _industry(company),
         })
     return out
 

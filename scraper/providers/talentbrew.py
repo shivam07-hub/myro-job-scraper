@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers.base import FALLBACK_FIRECRAWL_EXTRACT, ProviderResult, ScrapeReason
+from providers.base import FALLBACK_FIRECRAWL_EXTRACT, ProviderResult
 from location_vocab import location_fields
 from utils import is_india, job_hash, strip_html
 

@@ -11,7 +11,6 @@ No auth required. JSESSIONID set automatically on first request.
 """
 
 import logging
-import re
 from urllib.parse import urlparse
 
 import requests

@@ -21,7 +21,7 @@ import os
 import requests
 
 from config import REQUEST_TIMEOUT
-from providers.base import FALLBACK_FIRECRAWL_EXTRACT, ProviderResult, ScrapeReason
+from providers.base import FALLBACK_FIRECRAWL_EXTRACT, ProviderResult
 from schema import Portal
 from utils import strip_html
 

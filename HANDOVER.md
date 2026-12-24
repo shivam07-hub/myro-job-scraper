@@ -27,13 +27,13 @@ JS-opaque portals, not the default — it keeps cost and fragility down.
 KNOWN_PORTALS.md            portal config (URL, ATS type, company)  ── 355 portals, 74 ATS types
         │
         ▼
-main.py + providers/        one module per ATS → direct API → raw jobs.json   ── 71 registered providers
+main.py + providers/        one module per ATS → direct API → jobs.json   ── 70 registered providers
         │
         ▼
 source_matching_facts.py    MANDATORY: stamps career_band + provenance (deterministic rules)
         │
         ▼
-csv_importer.py             --source-only publish: upsert, lifecycle, location, feed close
+csv_importer.py             --source-only publish: upsert, listing evidence, location, feed close
         │                   (job is live immediately; hands run_id to True_Yodha Stage A)
         ▼
 enrichment_worker.py        later, on local LM Studio: job_summary + role_domain
@@ -75,8 +75,9 @@ taxonomy drift.
 - Source-first publication: jobs go live without waiting for AI; summaries,
   role domains and embeddings arrive later as upgrades and never get overwritten
   by a re-scrape.
-- Listing lifecycle: jobs missing from a complete run are closed. A partial run
-  demotes nothing. A job nobody confirmed for 30 days is hidden by True_Yodha.
+- Feed close & listing evidence: jobs missing from a complete listing are reported as
+  missing; a truncated or partial run closes nothing. A job nobody confirmed for 30 days
+  is hidden by True_Yodha.
 - **Self-healing diagnostic:** `diagnose.py` auto-classifies every run's
   0-job companies into buckets (regression / param-suspect / needs-crack /
   blocked / cookie-needed), live-probes the recoverable routes, and proposes
@@ -89,7 +90,7 @@ taxonomy drift.
   added/recovered direct portals (Accenture Elastic full-JD route, Publicis Sapient,
   Rippling, Sanas, Persistent Systems, Juspay, Societe Generale, Thoughtworks, MSCI),
   and first-run employer counts.
-- Workday challenges the reader on most tenants, so many of its jobs lack a description or age out unseen.
+- Workday challenges the reader on most tenants, so many of its jobs carry unread descriptions or age out unseen.
 - Portals with no durable route (Vehere, Avendus, IndusInd, Uber, Confluent, Tech Mahindra, Darwinbox boards) are parked.
 - Scale-out toward 10k companies: the discovery engine works; execution is left.
 
@@ -131,8 +132,9 @@ python -m pytest -q
 | Question | File |
 |---|---|
 | How a given company is scraped | `KNOWN_PORTALS.md` + `scraper/providers/<ats>.py` |
+| Domain language and invariants | `CONTEXT.md` |
 | Full architecture, schema, open work | `CLAUDE.md` |
-| The Railway schedule and its checks | `docs/RAILWAY.md`, `docs/handoffs/HANDOFF_2026-10-10_railway_cutover.md` |
+| Railway status (OFF since 2026-12-23) | `docs/RAILWAY.md` |
 | Async enrichment contract | `scraper/ASYNC_ENRICHMENT.md` |
 | What happened in past runs | `RUN_HISTORY.md` |
 | Why a run had 0-job companies | `logs/diagnosis_<run_id>.md` (generated) |

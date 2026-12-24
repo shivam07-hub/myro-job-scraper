@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import re
 
-import requests
-
 TIMEOUT = 8
 UA = {"User-Agent": "Mozilla/5.0 (portal-discovery; +trueyodha)"}
 

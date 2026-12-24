@@ -10,7 +10,6 @@ from providers.bain_careers import BainCareersProvider
 from providers.firecrawl_js import FirecrawlJSProvider
 from providers.darwinbox import DarwinboxProvider
 from providers.google_careers import GoogleCareersProvider
-from providers.mynexthire import MyNextHireProvider
 from providers.icims_custom import IcimsCustomProvider
 from providers.icims_html import IcimsHTMLProvider
 from providers.juspay_astro import JuspayAstroProvider
@@ -97,7 +96,6 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "intouchcx": IntouchCXProvider(),
     "microsoft_careers": MicrosoftCareersProvider(),
     "darwinbox": DarwinboxProvider(),
-    "mynexthire": MyNextHireProvider(),
     "mckinsey": McKinseyProvider(),
     "aditya_birla": AdityaBirlaProvider(),
     "apple_jobs": AppleJobsProvider(),

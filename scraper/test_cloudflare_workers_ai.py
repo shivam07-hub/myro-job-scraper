@@ -9,7 +9,6 @@ Run from scraper/ after setting:
 from __future__ import annotations
 
 import json
-import sys
 
 from openai import OpenAI
 

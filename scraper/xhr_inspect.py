@@ -13,9 +13,7 @@ Usage:
     python xhr_inspect.py --company "Deutsche"
 """
 import argparse
-import json
 import re
-import sys
 from firecrawl import Firecrawl
 from config import FIRECRAWL_API_KEY, FIRECRAWL_URL
 from portal_reader import parse_portals

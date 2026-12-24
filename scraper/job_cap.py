@@ -2,7 +2,7 @@
 
 A falsy ``max_jobs`` (None or 0) means "read every card the ATS returns".
 Providers used to substitute 2000 in that case, which silently truncated
-large India boards and made presence-based delisting dishonest.
+large India boards and made presence-based feed close dishonest.
 
 ``job_limit`` is the only number a listing loop should compare against: the
 caller's cap when one was set, otherwise a runaway ceiling so a broken

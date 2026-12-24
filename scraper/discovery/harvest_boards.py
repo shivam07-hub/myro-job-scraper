@@ -39,7 +39,7 @@ import requests
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from discovery.ats_probes import PROBES, name_matches  # noqa: E402
+from discovery.ats_probes import PROBES  # noqa: E402
 import portal_reader as pr  # noqa: E402
 
 TOKENS_IN = HERE / "board_tokens.txt"
@@ -133,6 +133,24 @@ def probe_token(ats: str | None, token: str) -> list[dict]:
     return hits
 
 
+def format_promote_row(h: dict, *, today: str | None = None) -> str:
+    """Format one harvested board hit as a KNOWN_PORTALS.md markdown table row."""
+    stamp = today or f"{datetime.now():%Y-%m-%d}"
+    name = h.get("board_name") or h["slug"]
+    slug = h["slug"]
+    india = h["india"]
+    ats = h["ats"]
+    if ats == "greenhouse":
+        return f"| {name} | https://boards.greenhouse.io/{slug} | {slug} | {india} | ✅ HARVESTED {stamp} — Greenhouse API, {india} India jobs |"
+    if ats == "lever":
+        return f"| {name} | https://jobs.lever.co/{slug} | {slug} | {india} | ✅ HARVESTED {stamp} — Lever API, {india} India roles |"
+    if ats == "smartrecruiters":
+        return f"| {name} | https://careers.smartrecruiters.com/{slug} | {slug} | {india} | ✅ HARVESTED {stamp} — SR API country=in, {india} India jobs |"
+    if ats == "ashby":
+        return f"| {name} | https://jobs.ashbyhq.com/{slug} | {slug} | {india} | ✅ HARVESTED {stamp} — Ashby API, {india} India jobs |"
+    raise ValueError(f"Unsupported ATS for promote stub: {ats!r}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--all-hits", action="store_true", help="include non-India and already-tracked")
@@ -198,24 +216,19 @@ def main() -> int:
 
     # promote stubs (KNOWN_PORTALS column formats per ATS)
     rows = net_new if not args.all_hits else all_hits
-    plines = [f"# Harvest promotion stubs — {datetime.now():%Y-%m-%d %H:%M}", "",
-              f"{len(net_new)} net-new India boards. Verify board_name before promoting generic slugs.", ""]
-    fmt = {
-        "greenhouse": lambda h: f"| {h['board_name'] or h['slug']} | https://boards.greenhouse.io/{h['slug']} | {h['slug']} | {h['india']} | ✅ HARVESTED {datetime.now():%Y-%m-%d} — Greenhouse API, {h['india']} India jobs |",
-        "lever": lambda h: f"| {h['board_name'] or h['slug']} | https://jobs.lever.co/{h['slug']} | {h['slug']} | {h['india']} | ✅ HARVESTED {datetime.now():%Y-%m-%d} — Lever API, {h['india']} India roles |",
-        "smartrecruiters": lambda h: f"| {h['board_name'] or h['slug']} | https://careers.smartrecruiters.com/{h['slug']} | {h['slug']} | {h['india']} | ✅ HARVESTED {datetime.now():%Y-%m-%d} — SR API country=in, {h['india']} India jobs |",
-        "ashby": lambda h: f"| {h['board_name'] or h['slug']} | https://jobs.ashbyhq.com/{h['slug']} | Ashby | `GET https://api.ashbyhq.com/posting-api/job-board/{h['slug']}` | Python `is_india()` on `location`/`secondaryLocations` | {h['india']} | ✅ HARVESTED {datetime.now():%Y-%m-%d} — Ashby API, {h['india']} India jobs |",
-    }
+    plines = [
+        f"# Harvest promotion stubs — {datetime.now():%Y-%m-%d %H:%M}",
+        "",
+        f"{len(net_new)} net-new India boards. Verify board_name before promoting generic slugs.",
+        "",
+    ]
     for ats in sorted({h["ats"] for h in rows}):
         grp = [h for h in rows if h["ats"] == ats]
         plines.append(f"## {ats} — {len(grp)}")
         plines.append("")
         for h in sorted(grp, key=lambda x: -x["india"]):
-            plines.append(fmt[ats](h))
+            plines.append(format_promote_row(h))
         plines.append("")
-        if ats == "ashby":
-            plines.append("> Ashby also needs `ats_overrides`+`endpoint_overrides` entries in portal_reader.py.")
-            plines.append("")
 
     # Held-back boards: likely recruitment agency / aggregator / microtask (multi-client).
     # Myro indexes single employers only — a human must confirm each is ONE real hiring

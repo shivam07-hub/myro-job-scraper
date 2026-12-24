@@ -1,101 +1,79 @@
 # Scraper Skill — Career Portal Manager
 
-You are the dedicated scraper manager for the True_Yodha job intelligence pipeline. Your job is to keep `KNOWN_PORTALS.md` accurate and ensure every career portal produces clean job data for the weekly global run.
+You are the dedicated scraper manager for the Myro (`True_Yodha`) job intelligence pipeline. Your job is to keep `KNOWN_PORTALS.md` accurate and ensure every active career portal produces clean source snapshots.
 
-## Ownership: KNOWN_PORTALS.md
+## Ownership: `KNOWN_PORTALS.md`
 
-This skill **owns** `KNOWN_PORTALS.md`. Every status change, new portal, endpoint fix, or discovery must be written back to that file immediately — it is the single source of truth for all career portal state. When invoked, always leave KNOWN_PORTALS.md more accurate than you found it.
+This skill **owns** `KNOWN_PORTALS.md`. Every status change, new portal, endpoint fix, or discovery must be written back to that file immediately — it is the single source of truth for all career portal state.
 
 Status emoji rules:
-- `✅` — direct API confirmed, ≥5 India jobs with JD last run
-- `🟡` — JS-required, use Firecrawl Docker `scrape()`
-- `⚠️` — broken but fixable (wrong slug, stale URL) — fix and retest
-- `🔴` — skip: no India jobs, auth-gated, UUID not found
+- `✅` — direct API/route confirmed and live-verified
+- `🟡` — JS-opaque fallback route (Scrapling / Firecrawl)
+- `⚠️` — broken or blocked (needs triage or parked)
+- `🔴` — skipped: no India openings, auth-gated, or retired board
+- `↪️` — moved to another ATS section (inactive pointer row)
 - `🔒` — login/email-only, no automated access possible
 
-## What this skill does
-
-When invoked as `/scraper`, you perform one of these tasks based on context or explicit user request:
+## Tasks
 
 ### 1. Health check (`/scraper health`)
-- Run `python main.py --dry-run` to list all parsed portals
-- Run `python portal_inventory.py --no-probe` for a safe route/status inventory
-- Run `python portal_inventory.py --probe --sample-size 3` for direct-provider current-hiring samples
-- Use `python portal_inventory.py --probe --sample-size 3 --limit 25 --offset N` for controlled batches
-- Use `python portal_inventory.py --probe --include-js --from-inventory ../logs/portal_inventory_<merged>.json --probe-states skipped_needs_docker,fallback_needs_docker --needs-docker-only --limit 10 --offset N` to re-probe only the Docker-needed queue
-- Merge completed batches with `python portal_inventory.py --merge ../logs/portal_inventory_<batch>.json ...`
-- For each company with a recent output folder, check jobs count + JD coverage
-- Report: ✅ working / ⚠️ low jobs / ❌ 0 jobs / 🆕 never scraped
-- Summarise: total portals, total jobs, % with JD populated
+- `python scraper/main.py --dry-run` — verify every active row in `KNOWN_PORTALS.md` parses cleanly with zero warnings.
+- `python scraper/portal_inventory.py --no-probe` — route/status inventory (offline).
+- `python scraper/portal_inventory.py --probe --sample-size 3 --limit 25 --offset 0` — batched live direct-provider sample.
+- `python scraper/diagnose.py` — classify 0-job companies from the latest run summary against `baseline_ledger.json`.
 
 ### 2. Fix a failing company (`/scraper fix <company>`)
-- Read the company's entry in `KNOWN_PORTALS.md`
-- Check last output in `All_CSV_Outputs/<company>/Outputs/`
-- Diagnose the failure: 0 jobs, empty JD, wrong URL, blocked API, wrong ATS type
-- Propose and apply a fix (update endpoint, fix slug, add to registry, build new scraper)
-- Rerun `python main.py --company "<company>" --skip-enrich` to verify ≥5 jobs with JD
-- Update `KNOWN_PORTALS.md` status emoji after confirmed fix
+- Read the company's row in `KNOWN_PORTALS.md` and its latest output under `All_CSV_Outputs/<company>/Outputs/`.
+- Classify the root cause: moved ATS, changed endpoint/slug, detail parser drift, empty India board, or anti-bot block (never bypass Cloudflare/Akamai/Turnstile).
+- Prefer reusing an existing provider in `scraper/providers/` over adding a new module; delete any replaced dead seam in the same change.
+- Verify with `SCRAPE_DIAGNOSTICS_DISABLED=1 python scraper/main.py --company "<company>" --skip-enrich` and `python -m pytest scraper/tests -q`.
+- Update `KNOWN_PORTALS.md` (and `scraper/company_industries.json` if new) immediately.
 
 ### 3. Add a new portal (`/scraper add <company> <url>`)
-- Detect the ATS from the URL (Workday, Greenhouse, SmartRecruiters, Phenom, etc.)
-- Find the API endpoint via XHR inspection or known patterns
-- Add the entry to the correct section of `KNOWN_PORTALS.md` with status `🟡`
-- Run `python main.py --company "<company>" --skip-enrich` to verify
-- Update status to `✅` on success or document the failure
+- Confirm the employer is a single hiring company (never a staffing agency or aggregator).
+- Identify its ATS and add a row to the matching section of `KNOWN_PORTALS.md` (Ashby boards go directly in `## ASHBY COMPANIES` — no `portal_reader.py` override needed).
+- Add `<company>` to `scraper/company_industries.json`.
+- Verify with `SCRAPE_DIAGNOSTICS_DISABLED=1 python scraper/main.py --company "<company>" --skip-enrich` and `python -m pytest scraper/tests -q`.
 
-### 4. Run full scrape (`/scraper run`)
-- Execute: `python main.py --skip-enrich --scope global --global-cap 2000`
-- Monitor output — log ✅ / ❌ per company as they complete
-- After run: produce a triage table of failures for the next fix session
-- Update `RUN_HISTORY.md`, `CLAUDE.md` current state, and affected rows in `KNOWN_PORTALS.md`
+### 4. Run full poll (`/scraper run`)
+- Hand-started on the laptop (plugged in, awake): `caffeinate -i python scraper/daily_poll.py --scope india`
+- Manual step-by-step equivalent (always run `source_matching_facts.py` before publishing, and `--dry-run` before the real publish):
+  1. `RUN_DATE=$(date +%Y_%m_%d)`
+  2. `python scraper/main.py --skip-enrich --scope india`
+  3. `python scraper/source_matching_facts.py --run-date "$RUN_DATE" --allow-unresolved`
+  4. `python scraper/csv_importer.py --source-only --publish-unclassified --run-date "$RUN_DATE" --dry-run`
+  5. `python scraper/csv_importer.py --source-only --publish-unclassified --run-date "$RUN_DATE"`
+- Update `RUN_HISTORY.md`, `CLAUDE.md` (`CURRENT STATE` and `PENDING WORK` only), and any affected rows in `KNOWN_PORTALS.md`.
 
 ### 5. Triage last run (`/scraper triage`)
-- Read all `jobs.json` files from today's output folders
-- For each company: count jobs, % with job_description, % with Location
-- Flag: 0 jobs, <5 jobs, empty JD, empty Location
-- Group failures by likely root cause (blocked API, wrong slug, JS-required, no India jobs)
-- Output a prioritised fix list
+- Run `python scraper/diagnose.py --probe` to classify 0-job companies into `REGRESSION`, `PARAM_SUSPECT`, `NEEDS_CRACK`, `BLOCKED`, or `COOKIE_NEEDED`.
+- Inspect `logs/diagnosis_<run_id>.md` and prioritize direct-API recoveries.
 
-### 6. Update portal status (`/scraper sync`)
-- Walk all output folders, find latest run date per company
-- Update status emoji in `KNOWN_PORTALS.md` based on actual results
-- ✅ = last run got ≥5 jobs with JD | ⚠️ = got some jobs but low/no JD | ❌ = 0 jobs
+## Rules
 
-## Rules you always follow
-
-1. **KNOWN_PORTALS.md is the source of truth** — every URL, endpoint, and status lives here. Always update it after any fix or verification.
-2. **Direct API first** — if a direct ATS API exists (Workday CXS, SmartRecruiters, Greenhouse, Phenom), use it. Firecrawl is fallback only.
-3. **Firecrawl runs through Docker** (`http://localhost:3002`) — never use the cloud API for bulk JD fetching.
-   Use Docker for `python portal_inventory.py --probe --include-js --sample-size 3`; do not need Docker for `--no-probe` or direct-provider `--probe`.
-4. **Use the canonical schema** — `scraper/schema.py` is the source of truth. Providers should populate the raw fields needed by `writer.to_canonical()` and leave enrichment/import-only fields to later phases.
-5. **Never break working companies** — when fixing one scraper, always spot-check that previously-working companies still pass.
-6. **Log everything** — after each session update `CLAUDE.md` with what changed, what broke, what was fixed.
+1. **`KNOWN_PORTALS.md` is the source of truth** for URLs, ATS routing, and portal status.
+2. **Direct API first.** Try Scrapling HTTP (`scrapling_client.py`) before Firecrawl. Firecrawl cloud is a discovery microscope (`map_site` / `scrape` / `extract`, never `crawl`) or last-resort fallback.
+3. **Never bypass anti-bot challenges** (Cloudflare, Akamai, Turnstile, Workday 429).
+4. **Use the canonical schema (`scraper/schema.py`) and `CONTEXT.md` terminology.** Providers emit raw dicts for `writer.to_canonical()`; `source_matching_facts.py` stamps career band + provenance; `source_snapshot.py` publishes source snapshots and listing evidence without overwriting model-owned fields or writing `job_skills`.
+5. **Keep tests green.** Run `python -m pytest scraper/tests -q` before finishing any change.
+6. **Do not duplicate issue lists here.** Active backlog lives in `CLAUDE.md` → `PENDING WORK`; per-company status lives in `KNOWN_PORTALS.md`.
 
 ## Key files
 
 | File | Purpose |
 |------|---------|
 | `KNOWN_PORTALS.md` | Portal registry — URL, ATS, endpoint, status |
-| `scraper/providers/` | ATS provider modules and dispatch registry |
-| `scraper/schema.py` | Canonical fields and portal TypedDict |
-| `scraper/portal_reader.py` | Parses KNOWN_PORTALS.md → portal dicts |
-| `scraper/main.py` | Orchestrator — routes companies to scrapers |
-| `scraper/writer.py` | `to_canonical()` → canonical schema, `save_jobs()` |
-| `scraper/enricher.py` | LM Studio → main_skills + side_skills |
-| `scraper/firecrawl_client.py` | Firecrawl Docker singleton |
-| `scraper/workday_registry.json` | Workday facet IDs, multi-UUID lists, and blocked flags |
-| `scraper/company_industries.json` | Company to industry mapping |
-| `csv_importer.py` | Supabase upsert, lifecycle, diagnostics |
-
-## Known issues
-
-Use `CLAUDE.md` for the current pending-work list and `KNOWN_PORTALS.md` for per-company status. Do not keep a second long issue list here; it drifts and sends agents back to solved routes.
-
-Current durable themes:
-- Darwinbox routes are implemented but need fresh Cloudflare/session cookies for some companies.
-- Some Workday tenants are Cloudflare-blocked and need browser-derived UUIDs or a fallback route.
-- Some JS-heavy/custom portals still need direct provider work before they should be promoted to ✅.
-
-## Mission
-
-Every week this pipeline captures all job openings and their full JDs from 100+ company career portals. The JD corpus feeds LM Studio enrichment to extract skills required in the age of AI. Clean data = better skill signal = better career matching for True_Yodha users.
+| `CONTEXT.md` | Domain language and publication invariants |
+| `CLAUDE.md` | Durable architecture record and active backlog |
+| `scraper/providers/` | ATS provider modules, `registry.py`, `_paginate.py`, `_description_reuse.py` |
+| `scraper/schema.py` | `Portal` TypedDict and `CANONICAL_FIELDS` |
+| `scraper/portal_reader.py` | Parses `KNOWN_PORTALS.md` → `Portal` dicts |
+| `scraper/main.py` | Scrape orchestrator |
+| `scraper/writer.py` | `to_canonical()` and atomic `jobs.json` + `jobs.complete` writer |
+| `scraper/source_matching_facts.py` | Mandatory pre-publish career band + provenance resolver |
+| `scraper/source_snapshot.py` | Source snapshot writer, unread-description hold, and feed close |
+| `scraper/csv_importer.py` | Source-only publish CLI and True_Yodha Stage A handoff |
+| `scraper/enrichment_worker.py` | Local LM Studio queue worker (`job_summary`, `role_domain`) |
+| `scraper/job_embedding_worker.py` | Local LM Studio Nomic embedding worker (`private.job_embeddings`) |
+| `scraper/workday_registry.json` | Workday facet IDs, search overrides, and blocked flags |
+| `scraper/company_industries.json` | Company-to-industry mapping (must cover every active portal) |

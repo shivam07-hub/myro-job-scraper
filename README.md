@@ -4,35 +4,35 @@ The job-discovery pipeline behind [Myro](https://himyro.com). It scrapes 300+ co
 career portals worldwide, pulls **full job descriptions**, normalizes them into one
 canonical schema, and publishes them to Supabase where the Myro product reads them.
 
-**Current scale (2026-12-23):** ~69k active jobs, 356 portals. The maintainer starts each poll by hand
+**Current scale (2026-12-24):** ~69k active jobs, 355 active portals across 74 ATS types. The maintainer starts each poll by hand
 (`python scraper/daily_poll.py`); the laptop drains enrichment and embeddings hourly.
 
 ---
 
 ## The one rule that shapes everything
 
-> **If a company's ATS exposes a direct API, we use it. Scraping is the fallback,
+> **If a company's ATS exposes a direct API, we use it. Browser scraping is the fallback,
 > never the default.**
 
-Almost every careers page in the world is a thin frontend over one of ~25 applicant
-tracking systems — Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Phenom, Darwinbox
-and friends. Those systems have JSON endpoints. They are fast, free, stable, and return
-the complete job description in one call.
+Most careers pages are thin frontends over standard applicant tracking systems — Workday,
+Greenhouse, Lever, Ashby, SmartRecruiters, Phenom, Oracle HCM, SAP Jobs2Web, Zwayam, and
+friends — or expose direct JSON/XML endpoints. Those endpoints are fast, free, stable, and
+return full job descriptions directly.
 
 Rendering the page with a headless browser is slower, costs money, breaks whenever the
 site ships CSS, and returns worse data. So we only do it when a portal is genuinely
 JS-opaque or anti-bot.
 
 The corollary is **"crack once, reuse forever"** — when someone works out a company's
-real endpoint, that knowledge gets written to a registry file and never has to be
-rediscovered. See [Registries](#registries).
+real endpoint, that knowledge gets written to `KNOWN_PORTALS.md` and a registry file so
+it never has to be rediscovered. See [Registries](#registries).
 
 ---
 
 ## Pipeline
 
 ```
-KNOWN_PORTALS.md ──► main.py / providers/ ──► raw jobs.json
+KNOWN_PORTALS.md ──► main.py / providers/ ──► jobs.json (source snapshot)
                                                     │
                                     source_matching_facts.py   ◄── MANDATORY
                                     (stamps career_band + provenance)
@@ -52,7 +52,7 @@ Three ideas to hold onto:
 
 1. **Publication does not wait for AI.** Source fields go live immediately. Summaries,
    role domains, and embeddings arrive later and are treated as *upgrades* to a row that
-   is already useful. A re-scrape never overwrites an enrichment.
+   is already useful. A re-scrape never overwrites a model-owned field.
 2. **The resolver step is not optional.** `csv_importer` will reject an entire run whose
    rows lack `career_band_source` + `career_band_source_hash`. Scrape → publish with no
    `source_matching_facts.py` in between fails. `daily_poll.py` wires all three in order.
@@ -100,28 +100,28 @@ Start read-only. Nothing here writes to Supabase.
 ```bash
 cd scraper
 
-# 1. Does every portal in KNOWN_PORTALS.md still parse? (~356 rows, no network)
+# 1. Does every portal in KNOWN_PORTALS.md still parse? (355 active rows, no network)
 python main.py --dry-run
 
 # 2. What routes do we have, and what state are they in? (no Docker, no Firecrawl)
 python portal_inventory.py --no-probe
 
 # 3. Scrape exactly one company and look at the output
-python main.py --company "Stripe"
+SCRAPE_DIAGNOSTICS_DISABLED=1 python main.py --company "Stripe" --skip-enrich
 
 # 4. Read the run's own self-diagnosis
 python diagnose.py
 ```
 
-Output lands in `All_CSV_Outputs/<Company>/Outputs/<YYYY_MM_DD>/jobs.{json,csv}`
-(git-ignored — generated job dumps are never committed).
+Output lands in `All_CSV_Outputs/<Company>/Outputs/<YYYY_MM_DD>/jobs.json`
+(git-ignored — generated source snapshots are never committed).
 
 ### The real daily sequence
 
 ```bash
 RUN_DATE=$(date +%Y_%m_%d)
 
-python main.py --skip-enrich --scope global            # 1. scrape
+python main.py --skip-enrich --scope india                                  # 1. scrape
 python source_matching_facts.py --run-date "$RUN_DATE" --allow-unresolved   # 2. resolve
 python csv_importer.py --source-only --publish-unclassified --run-date "$RUN_DATE" --dry-run
 python csv_importer.py --source-only --publish-unclassified --run-date "$RUN_DATE"

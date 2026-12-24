@@ -91,7 +91,7 @@ def _stable_url_key(url: str) -> str:
     scrapes. Tracking/session query params (``?utm=…``, ``?source=…``, expiring
     tokens) vary run-to-run; hashing the raw URL therefore minted a NEW job_id
     for the SAME live job on every scrape, so it was never re-observed
-    (``last_seen`` stuck at ``first_seen``) and the delisting loop reaped live
+    (``last_seen`` stuck at ``first_seen``) and feed close closed live
     jobs. Normalising here makes the fallback id deterministic across scrapes.
     A URL with no query (already stable, e.g. a clean req-id path) is unchanged,
     so this only fixes the volatile ones. Non-URL/empty input passes through."""

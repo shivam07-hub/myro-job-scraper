@@ -88,3 +88,23 @@ def test_threshold_constants_unchanged():
     # If someone retunes these, they should update the ratio/total reasoning above too.
     assert HIGH_TOTAL == 400
     assert LOW_INDIA_RATIO == 0.20
+
+
+def test_ashby_promote_row_matches_known_portals_ashby_section():
+    from discovery.harvest_boards import format_promote_row
+    import portal_reader as pr
+
+    row = format_promote_row(
+        {"ats": "ashby", "slug": "acme-ai", "india": 12, "board_name": "Acme AI"},
+        today="2026-12-24",
+    )
+    table = [
+        "| Company | Careers URL | Board Token | India Jobs | Status |",
+        "|---|---|---|---|---|",
+        row,
+    ]
+    portals = pr._ashby(pr._parse_table(table))
+    assert len(portals) == 1
+    assert portals[0]["company"] == "Acme AI"
+    assert portals[0]["ats"] == "ashby"
+    assert portals[0]["endpoint"] == "https://api.ashbyhq.com/posting-api/job-board/acme-ai"
