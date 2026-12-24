@@ -19,7 +19,7 @@ from job_seniority import normalize_job_seniority
 from job_summary import extractive_job_summary
 from role_card import role_card_key
 from location_vocab import is_country_name, is_india_state
-from schema import CANONICAL_FIELDS, MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE
+from schema import CANONICAL_FIELDS, MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE, lacks_description
 
 COMPLETE_MARKER_NAME = "jobs.complete"
 #: Every id seen on a list too long to read whole (ProviderResult.also_listed).
@@ -239,8 +239,18 @@ def save_jobs(
         new_ids.add(job_id)
         new_jobs.append(job)
 
+    # The later read of a job wins, unless it came back without the text the
+    # earlier one has. On 2026-12-24 a blocked morning run left 1,810 Accenture
+    # jobs with no description in the day's file, and they beat the afternoon's.
+    latest = {str(job.get('job_id') or ''): job for job in jobs}
+    kept: list[dict] = []
+    for job in deduped_existing:
+        newer = latest.get(str(job['job_id']), job)
+        loses_text = lacks_description(newer.get('job_description')) and not lacks_description(job.get('job_description'))
+        kept.append(job if loses_text else newer)
+
     all_jobs = []
-    for job in deduped_existing + new_jobs:
+    for job in kept + new_jobs:
         batch_date = (
             default_batch_date
             if run_date is not None
