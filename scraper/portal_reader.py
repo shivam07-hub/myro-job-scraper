@@ -402,40 +402,26 @@ def _icims_custom(rows) -> list[Portal]:
 def _custom(rows) -> list[Portal]:
     out = []
     ats_overrides: dict[str, str] = {
+        "Accenture": "accenture_elastic",
         "Apple": "apple_jobs",
         "Cognizant": "cognizant_xml",
-        "Confluent": "ashby",
         "Google": "google_careers",
         "IntouchCX": "intouchcx",
         "Juspay": "juspay_astro",
         # Listing behind Akamai: one Firecrawl render; JDs from Avature.
         "BNP Paribas": "bnp_paribas",
         "Microsoft": "microsoft_careers",
+        "MSCI": "msci_algolia",
         "NPCI": "zoho_recruit",
         "Publicis Sapient": "publicis_sapient",
         # careers.motherson.com: Next.js page data; drops postings whose apply host is gone.
         "Samvardhana Motherson": "motherson_careers",
         "ServiceNow": "cognizant_xml",
         "Rippling": "rippling",
-        "Snowflake": "ashby",
-        "UiPath": "ashby",
+        "Thoughtworks": "thoughtworks",
         "ARM Holdings": "talentbrew",
         "Goldman Sachs": "goldman_higher",
         "Costco Wholesale": "talent500",
-        "Airwallex": "ashby",
-        "Notion": "ashby",
-        "Atlan": "ashby",
-        "Cartesia": "ashby",
-        "Fermi AI": "ashby",
-        "Flagright": "ashby",
-        "Skylo Technologies": "ashby",
-        "Cognition": "ashby",
-        "Sarvam AI": "ashby",
-        "Skyflow": "ashby",
-        "Lyric": "ashby",
-        "NETGEAR": "ashby",
-        "Pebl": "ashby",
-        "SentiLink": "ashby",
         "CDSL": "cdsl_careers",
         "Waaree Group": "waaree_static",
         # RIL, Jio and New Energy share one ASP.NET careers platform.
@@ -451,26 +437,12 @@ def _custom(rows) -> list[Portal]:
         "ICICI Bank": "icici_careers",
     }
     endpoint_overrides: dict[str, str] = {
+        "Accenture": "https://www.accenture.com/api/accenture/elastic/findjobs",
         "ICICI Bank": "https://careers.icici.bank.in/CareerApplicant/career/job-listing/",
-        "Confluent": "https://api.ashbyhq.com/posting-api/job-board/confluent",
-        "Rippling": "https://ats.rippling.com/api/v2/board/rippling/jobs",
-        "Snowflake": "https://api.ashbyhq.com/posting-api/job-board/snowflake",
-        "UiPath": "https://api.ashbyhq.com/posting-api/job-board/uipath",
+        "Juspay": "https://joinus.juspay.in/api/careerJobOpening?limit=1000",
+        "Rippling": "https://api.rippling.com/platform/api/ats/v2/board/rippling/jobs",
+        "Thoughtworks": "https://www.thoughtworks.com/rest/careersv2/jobs",
         "Costco Wholesale": "https://prod-warmachine.talent500.co/api/jobs/?company_slug=costco",
-        "Airwallex": "https://api.ashbyhq.com/posting-api/job-board/airwallex",
-        "Notion": "https://api.ashbyhq.com/posting-api/job-board/notion",
-        "Atlan": "https://api.ashbyhq.com/posting-api/job-board/atlan",
-        "Cartesia": "https://api.ashbyhq.com/posting-api/job-board/cartesia",
-        "Fermi AI": "https://api.ashbyhq.com/posting-api/job-board/Fermi%20AI",
-        "Flagright": "https://api.ashbyhq.com/posting-api/job-board/flagright.com",
-        "Skylo Technologies": "https://api.ashbyhq.com/posting-api/job-board/skylo",
-        "Cognition": "https://api.ashbyhq.com/posting-api/job-board/cognition",
-        "Sarvam AI": "https://api.ashbyhq.com/posting-api/job-board/sarvam",
-        "Skyflow": "https://api.ashbyhq.com/posting-api/job-board/skyflow",
-        "Lyric": "https://api.ashbyhq.com/posting-api/job-board/lyric",
-        "NETGEAR": "https://api.ashbyhq.com/posting-api/job-board/netgear",
-        "Pebl": "https://api.ashbyhq.com/posting-api/job-board/pebl",
-        "SentiLink": "https://api.ashbyhq.com/posting-api/job-board/sentilink",
         "TVS Next": "https://tvsnext.keka.com/careers/api/jobs/default/active",
         "Awfis": "https://awfis.keka.com/careers/api/jobs/default/active",
         "S&P Global": "https://careers.spglobal.com/api/jobs",
@@ -716,7 +688,6 @@ _ATS_OVERRIDES: dict[str, str] = {
     "Moody's": 'talentbrew',
     'Mastercard': 'phenom_ssr',
     'Boeing': 'talentbrew',
-    'MSCI': 'msci_algolia',
     'Nutanix': 'dejobs_rss',
     'Palo Alto Networks': 'talentbrew',
     'Cargill': 'talentbrew',
@@ -732,7 +703,6 @@ _ATS_OVERRIDES: dict[str, str] = {
     'BDO India': 'bdo_firecrawl',
     'Simon-Kucher & Partners': 'cornerstone',
     'Virtusa': 'virtusa_firecrawl',
-    'Kearney': 'yello',
 }
 
 _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
@@ -761,8 +731,8 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
     "Exotel": "https://exotel.hire.trakstar.com/",
     # Boeing: TalentBrew/Radancy India location page.
     "Boeing": "https://jobs.boeing.com/location/india-jobs/185/1269750/2/1",
-    # Sanas: Rippling public board; India filtering happens in the provider.
-    "Sanas": "https://ats.rippling.com/sanas/jobs",
+    # Sanas: Rippling public ATS v2 API; India filtering happens in the provider.
+    "Sanas": "https://api.rippling.com/platform/api/ats/v2/board/sanas/jobs",
     # Premji Invest: public Zoho Recruit board with SSR-embedded job JSON.
     "Premji Invest": "https://premjiinvest.zohorecruit.in/jobs/Careers",
     # SBI Mutual Fund: Workline public JSON method plus server-rendered detail pages.
@@ -781,8 +751,6 @@ _OTHER_ENDPOINT_OVERRIDES: dict[str, str] = {
     ),
     # Virtusa blocks direct clients; Firecrawl map yields stable India detail URLs.
     "Virtusa": "https://www.virtusa.com/careers",
-    # Official Kearney careers page links this public Yello/Recsolu board.
-    "Kearney": "https://kearney.recsolu.com/job_boards/1",
 }
 
 _TALEO_V1: set[str] = {'Standard Chartered Bank', 'Wipro', 'CMA CGM'}
@@ -828,7 +796,6 @@ _INDIA_ONLY_OVERRIDES: dict[str, bool] = {
     "BDO India": True,
     "Simon-Kucher & Partners": True,
     "Virtusa": True,
-    "Kearney": True,
 }
 
 

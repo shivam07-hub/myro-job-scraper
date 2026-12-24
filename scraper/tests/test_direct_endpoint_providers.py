@@ -24,14 +24,19 @@ from providers.blackbrix_jobs import (
     parse_blackbrix_listing_items,
 )
 from providers.ashby import parse_ashby_job_board
-from providers.base import ScrapeReason
+from providers.base import PartialSnapshot, ScrapeReason
 from providers.dejobs_rss import parse_dejobs_rss
 from providers.microsoft_careers import (
     parse_microsoft_detail_payload,
     parse_microsoft_search_payload,
 )
-from providers.publicis_sapient import parse_publicis_search_payload
-from providers.rippling import parse_rippling_detail_page, parse_rippling_listing_page
+from providers.publicis_sapient import parse_publicis_detail_html, parse_publicis_search_payload
+import providers.rippling as rippling
+from providers.rippling import (
+    RipplingProvider,
+    parse_rippling_detail_payload,
+    parse_rippling_listing_payload,
+)
 from providers.tata_elxsi import extract_tata_elxsi_detail, extract_tata_elxsi_listing_items
 from providers.talentbrew import _extract_listing_items, _page_url
 from providers.vector_consulting import parse_vector_next_data
@@ -203,6 +208,7 @@ def test_publicis_search_payload_maps_india_docs() -> None:
                     "jobDetailUrl": "/job-details/2025-128894-senior-manager-people-shared-services-gurgaon",
                     "description": "Lead people services.",
                     "teams": "People Strategy",
+                    "releasedDate": "2026-12-20T00:00:00Z",
                 },
                 {
                     "id": "2025-999",
@@ -225,6 +231,40 @@ def test_publicis_search_payload_maps_india_docs() -> None:
     check("publicis id", jobs[0]["job_id"] == "2025-128894")
     check("publicis title", jobs[0]["title"] == "Senior Manager People Shared Services")
     check("publicis detail url", jobs[0]["job_url"].endswith("/job-details/2025-128894-senior-manager-people-shared-services-gurgaon"))
+    check("publicis released date", jobs[0]["date_posted"] == "2026-12-20T00:00:00Z")
+
+
+def test_publicis_detail_html_extracts_react_props_sections() -> None:
+    import html as _html
+
+    props = {
+        "jobDescriptionSection": {
+            "title": "Job Description",
+            "body": "<p>Build distributed cloud data platforms for global clients.</p>",
+        },
+        "qualificationDescriptionSection": {
+            "title": "Qualifications",
+            "body": "<ul><li>8+ years with Python, Spark, and Kubernetes.</li></ul>",
+        },
+        "additionalInformationSection": {
+            "title": "Additional Information",
+            "body": "<p>Hybrid work model across Bengaluru and Gurgaon.</p>",
+        },
+        "companyDetailsSection": {
+            "title": "Company Description",
+            "body": "<p>Publicis Sapient is a digital business transformation company.</p>",
+        },
+    }
+    detail_html = (
+        '<div id="job-details-id" data-cmp-is="careerjobdetailstemplate" '
+        f'data-react-props="{_html.escape(json.dumps(props), quote=True)}"></div>'
+    )
+    jd = parse_publicis_detail_html(detail_html)
+    check("publicis detail includes job description", "Build distributed cloud data platforms" in jd)
+    check("publicis detail includes qualifications", "Python, Spark, and Kubernetes" in jd)
+    check("publicis detail includes additional info", "Hybrid work model" in jd)
+    check("publicis detail includes company details", "digital business transformation" in jd)
+    check("publicis detail empty fallback", parse_publicis_detail_html("<html><body>No props</body></html>") == "")
 
 
 def test_cognizant_xml_parser_filters_india() -> None:
@@ -855,132 +895,160 @@ def test_trakstar_listing_fetches_detail_and_filters_india() -> None:
     check("trakstar location", jobs[0]["location_city"] == "Bengaluru, Karnataka, India")
 
 
-def test_rippling_listing_and_detail_next_data_parse() -> None:
-    listing_html = """
-    <script id="__NEXT_DATA__" type="application/json">
-    {
-      "props": {
-        "pageProps": {
-          "jobs": {
-            "items": [
-              {
+def test_rippling_api_listing_and_detail_payloads_parse() -> None:
+    listing_payload = {
+        "totalPages": 1,
+        "items": [
+            {
                 "id": "rip-1",
                 "name": "Customer Support Manager - HRIS",
                 "url": "https://ats.rippling.com/rippling/jobs/rip-1",
                 "department": {"name": "HRIS Support"},
                 "locations": [{"name": "Bangalore, India", "country": "India", "countryCode": "IN"}],
-                "language": "en-US"
-              },
-              {
+            },
+            {
                 "id": "rip-us",
                 "name": "US Role",
                 "url": "https://ats.rippling.com/rippling/jobs/rip-us",
                 "department": {"name": "Sales"},
-                "locations": [{"name": "New York, United States", "countryCode": "US"}]
-              }
-            ]
-          }
-        }
-      }
+                "locations": [{"name": "New York, United States", "countryCode": "US"}],
+            },
+        ],
     }
-    </script>
-    """
-    listing_jobs = parse_rippling_listing_page(
-        listing_html,
-        {"company": "Rippling", "endpoint": "https://www.rippling.com/careers/open-roles", "industry": "Technology"},
-    )
-    check("rippling filters india listing", len(listing_jobs) == 1)
-    check("rippling listing title", listing_jobs[0]["title"] == "Customer Support Manager - HRIS")
-    check("rippling listing location", listing_jobs[0]["location_city"] == "Bangalore, India")
-
-    detail_html = """
-    <script id="__NEXT_DATA__" type="application/json">
-    {
-      "props": {
-        "pageProps": {
-          "apiData": {
-            "jobPost": {
-              "uuid": "rip-1",
-              "name": "Customer Support Manager - HRIS",
-              "description": {
-                "company": "<p>About Rippling</p>",
-                "job": "<p>Lead HRIS support teams.</p>"
-              },
-              "workLocations": ["Bangalore, India"],
-              "department": {"name": "HRIS Support"},
-              "employmentType": {"id": "Salaried, full-time"},
-              "createdOn": "2026-05-19T08:47:28.158000-07:00",
-              "url": "https://ats.rippling.com/rippling/jobs/rip-1"
-            }
-          }
-        }
-      }
-    }
-    </script>
-    """
-    detail = parse_rippling_detail_page(detail_html, "https://ats.rippling.com/rippling/jobs/rip-1", {"industry": "Technology"})
-    check("rippling detail id", detail["job_id"] == "rip-1")
-    check("rippling detail jd", "Lead HRIS support teams." in detail["raw_jd_text"])
-    check("rippling detail department", detail["business_unit"] == "HRIS Support")
-
-
-def test_rippling_listing_dehydrated_state_parse() -> None:
-    listing_html = """
-    <script id="__NEXT_DATA__" type="application/json">
-    {
-      "props": {
-        "pageProps": {
-          "dehydratedState": {
-            "queries": [
-              {
-                "state": {
-                  "data": {
-                    "items": [
-                      {
-                        "id": "sanas-in",
-                        "name": "Senior Product Designer",
-                        "url": "https://ats.rippling.com/sanas/jobs/sanas-in",
-                        "department": {"name": "Product"},
-                        "locations": [
-                          {
-                            "name": "Bengaluru, India",
-                            "country": "India",
-                            "countryCode": "IN"
-                          }
-                        ]
-                      },
-                      {
-                        "id": "sanas-us",
-                        "name": "US Role",
-                        "url": "https://ats.rippling.com/sanas/jobs/sanas-us",
-                        "locations": [
-                          {
-                            "name": "Palo Alto, United States",
-                            "countryCode": "US"
-                          }
-                        ]
-                      }
-                    ]
-                  }
-                }
-              }
-            ]
-          }
-        }
-      }
-    }
-    </script>
-    """
-    jobs = parse_rippling_listing_page(
-        listing_html,
+    listing_jobs = parse_rippling_listing_payload(
+        listing_payload,
         {
-            "company": "Sanas",
-            "endpoint": "https://ats.rippling.com/sanas/jobs",
+            "company": "Rippling",
+            "endpoint": "https://api.rippling.com/platform/api/ats/v2/board/rippling/jobs",
             "industry": "Technology",
         },
     )
-    check("rippling dehydrated state filters india", len(jobs) == 1)
-    check("rippling dehydrated state title", jobs[0]["title"] == "Senior Product Designer")
+    check("rippling filters india listing", len(listing_jobs) == 1)
+    check("rippling listing id", listing_jobs[0]["job_id"] == "rip-1")
+    check("rippling listing title", listing_jobs[0]["title"] == "Customer Support Manager - HRIS")
+    check("rippling listing location", listing_jobs[0]["location_city"] == "Bangalore, India")
+
+    detail_payload = {
+        "uuid": "rip-1",
+        "name": "Customer Support Manager - HRIS",
+        "description": {
+            "company": "<p>About Rippling</p>",
+            "role": "<p>Lead HRIS support teams.</p>",
+        },
+        "workLocations": ["Bangalore, India"],
+        "department": {"name": "HRIS Support"},
+        "createdOn": "2026-05-19T08:47:28.158000-07:00",
+        "url": "https://ats.rippling.com/rippling/jobs/rip-1",
+    }
+    detail = parse_rippling_detail_payload(
+        detail_payload,
+        "https://ats.rippling.com/rippling/jobs/rip-1",
+        {"industry": "Technology"},
+    )
+    check("rippling detail id", detail["job_id"] == "rip-1")
+    check("rippling detail jd", "Lead HRIS support teams." in detail["raw_jd_text"])
+    check("rippling detail department", detail["business_unit"] == "HRIS Support")
+    check("rippling detail date", detail["date_posted"] == "2026-05-19T08:47:28.158000-07:00")
+
+
+def test_rippling_provider_paginates_api_and_raises_partial_snapshot() -> None:
+    from providers._description_reuse import DescriptionReuse
+
+    class _Resp(_FakeJSONResponse):
+        status_code = 200
+
+    calls: list[tuple[str, dict | None]] = []
+
+    def fake_get(url: str, params=None, headers=None, timeout=None):
+        calls.append((url, params))
+        if "/v2/board/sanas/jobs" in url:
+            page = (params or {}).get("page", 0)
+            if page == 0:
+                return _Resp({
+                    "totalPages": 2,
+                    "items": [
+                        {
+                            "id": "sanas-1",
+                            "name": "Senior Product Designer",
+                            "url": "https://ats.rippling.com/sanas/jobs/sanas-1",
+                            "department": {"name": "Product"},
+                            "locations": [{"name": "Bengaluru, India", "countryCode": "IN"}],
+                        }
+                    ],
+                })
+            return _Resp({
+                "totalPages": 2,
+                "items": [
+                    {
+                        "id": "sanas-2",
+                        "name": "ML Research Scientist",
+                        "url": "https://ats.rippling.com/sanas/jobs/sanas-2",
+                        "department": {"name": "AI"},
+                        "locations": [{"name": "Bengaluru, India", "countryCode": "IN"}],
+                    },
+                    {
+                        "id": "sanas-us",
+                        "name": "US Account Executive",
+                        "url": "https://ats.rippling.com/sanas/jobs/sanas-us",
+                        "locations": [{"name": "Palo Alto, United States", "countryCode": "US"}],
+                    },
+                ],
+            })
+        if url.endswith("/v1/board/sanas/jobs/sanas-1"):
+            return _Resp({
+                "uuid": "sanas-1",
+                "name": "Senior Product Designer",
+                "description": {"role": "<p>Design voice AI experiences.</p>"},
+                "workLocations": ["Bengaluru, India"],
+                "createdOn": "2026-12-10T10:00:00Z",
+            })
+        if url.endswith("/v1/board/sanas/jobs/sanas-2"):
+            return _Resp({
+                "uuid": "sanas-2",
+                "name": "ML Research Scientist",
+                "description": {"role": "<p>Train speech accent models.</p>"},
+                "workLocations": ["Bengaluru, India"],
+                "createdOn": "2026-12-11T10:00:00Z",
+            })
+        raise AssertionError(f"Unexpected URL {url}")
+
+    orig_get = rippling.requests.get
+    orig_load = rippling.DescriptionReuse.load
+    rippling.requests.get = fake_get
+    rippling.DescriptionReuse.load = classmethod(
+        lambda cls, *args, **kwargs: DescriptionReuse({}, parser=rippling.DESCRIPTION_PARSER)
+    )
+    try:
+        res = RipplingProvider().scrape({
+            "company": "Sanas",
+            "endpoint": "https://api.rippling.com/platform/api/ats/v2/board/sanas/jobs",
+            "industry": "Technology",
+            "india_only": True,
+        })
+        check("rippling scrape ok", res.reason == ScrapeReason.SUCCESS and len(res.jobs) == 2)
+        check("rippling scrape fetched detail 1", "Design voice AI experiences." in res.jobs[0]["raw_jd_text"])
+        check("rippling scrape fetched detail 2", "Train speech accent models." in res.jobs[1]["raw_jd_text"])
+
+        def fail_page_1(url: str, params=None, headers=None, timeout=None):
+            if (params or {}).get("page", 0) == 1:
+                raise requests.ConnectionError("connection reset mid-pagination")
+            return fake_get(url, params=params, headers=headers, timeout=timeout)
+
+        rippling.requests.get = fail_page_1
+        raised_partial = False
+        try:
+            RipplingProvider().scrape({
+                "company": "Sanas",
+                "endpoint": "https://ats.rippling.com/sanas/jobs",
+                "industry": "Technology",
+                "india_only": True,
+            })
+        except PartialSnapshot as exc:
+            raised_partial = len(exc.jobs) == 1 and exc.jobs[0]["job_id"] == "sanas-1"
+        check("rippling raises PartialSnapshot on page > 0 transport error", raised_partial)
+    finally:
+        rippling.requests.get = orig_get
+        rippling.DescriptionReuse.load = orig_load
 
 
 def test_workline_listing_and_detail_parse() -> None:
@@ -1516,22 +1584,116 @@ def test_zoho_recruit_builds_company_specific_apply_url() -> None:
     check("zoho hidden title", jobs[0]["Posting_Title"] == "Senior Associate Data Science")
 
 
-def test_juspay_astro_parser_maps_embedded_india_jobs() -> None:
-    from providers.juspay_astro import parse_juspay_careers_html
+def test_juspay_api_parser_maps_open_india_jobs() -> None:
+    from providers.juspay_astro import parse_juspay_jobs_payload
 
-    html = """
-    <astro-island props='{"jobs":[[0,[{"job_id":[0,"DEV-BE02"],"job_title":[0,"Software Development Engineer Backend"],"job_location":[0,"Bangalore"],"job_description":[0,"Build payment systems."],"department":[0,"Engineering"]},{"job_id":[0,"US-1"],"job_title":[0,"US Role"],"job_location":[0,"New York"],"job_description":[0,"US only."]}]]]}'>
-    </astro-island>
-    """
-    jobs = parse_juspay_careers_html(
-        html,
-        {"company": "Juspay", "endpoint": "https://juspay.io/careers", "industry": "Fintech", "india_only": True},
+    payload = {
+        "allJobs": [
+            {
+                "job_id": "DEV-BE02",
+                "job_title": "Software Development Engineer Backend",
+                "job_location": "Bengaluru",
+                "job_description_career": "<p>Build high-throughput payment systems.</p>",
+                "category": "Engineering",
+                "opening_status": True,
+                "postedDate": "2026-12-18T00:00:00Z",
+            },
+            {
+                "job_id": "DEV-CLOSED",
+                "job_title": "Closed Role",
+                "job_location": "Bengaluru",
+                "job_description_career": "<p>Should be filtered out.</p>",
+                "opening_status": False,
+            },
+            {
+                "job_id": "US-1",
+                "job_title": "US Role",
+                "job_location": "New York",
+                "job_description_career": "<p>US only.</p>",
+                "opening_status": True,
+            },
+        ]
+    }
+    jobs = parse_juspay_jobs_payload(
+        payload,
+        {
+            "company": "Juspay",
+            "endpoint": "https://joinus.juspay.in/api/careerJobOpening?limit=1000",
+            "careers_url": "https://juspay.io/careers",
+            "industry": "Fintech",
+            "india_only": True,
+        },
     )
-    check("juspay filters india jobs", len(jobs) == 1)
+    check("juspay filters open india jobs", len(jobs) == 1)
     check("juspay id", jobs[0]["job_id"] == "DEV-BE02")
     check("juspay title", jobs[0]["title"] == "Software Development Engineer Backend")
-    check("juspay jd", jobs[0]["raw_jd_text"] == "Build payment systems.")
+    check("juspay jd", jobs[0]["raw_jd_text"] == "Build high-throughput payment systems.")
     check("juspay url", jobs[0]["job_url"] == "https://juspay.io/careers/DEV-BE02")
+    check("juspay platform", jobs[0]["source_platform"] == "JuspayAPI")
+
+
+def test_thoughtworks_listing_and_detail_parse() -> None:
+    from providers.thoughtworks import (
+        parse_thoughtworks_detail_html,
+        parse_thoughtworks_listing_payload,
+    )
+
+    payload = {
+        "jobs": [
+            {
+                "sourceSystemId": "7533457",
+                "name": "Lead Application Developer - Java",
+                "country": "India",
+                "location": "Bengaluru",
+                "jobFunctions": ["Application Development", "Engineering"],
+                "updatedAt": "2026-12-15T12:00:00Z",
+            },
+            {
+                "sourceSystemId": "7533458",
+                "name": "Principal Consultant",
+                "country": "United Kingdom",
+                "location": "London",
+                "jobFunctions": ["Consulting"],
+            },
+        ]
+    }
+    jobs = parse_thoughtworks_listing_payload(
+        payload,
+        {
+            "company": "Thoughtworks",
+            "endpoint": "https://www.thoughtworks.com/rest/careersv2/jobs",
+            "industry": "IT Services",
+            "india_only": True,
+        },
+    )
+    check("thoughtworks filters india", len(jobs) == 1)
+    check("thoughtworks id", jobs[0]["job_id"] == "7533457")
+    check("thoughtworks location", jobs[0]["location_city"] == "Bengaluru, India")
+    check("thoughtworks url", jobs[0]["job_url"] == "https://www.thoughtworks.com/en-in/careers/jobs/7533457")
+    check("thoughtworks bu", jobs[0]["business_unit"] == "Application Development, Engineering")
+
+    aem_html = """
+    <main>
+      <div class="cmp-job-details__main">
+        <h2>About the role</h2>
+        <p>Design and deliver evolutionary enterprise software architectures.</p>
+      </div>
+    </main>
+    """
+    check(
+        "thoughtworks detail main parsed",
+        "evolutionary enterprise software architectures" in parse_thoughtworks_detail_html(aem_html),
+    )
+
+    jsonld_html = """
+    <script type="application/ld+json">
+      {"@type": "JobPosting", "description": "<p>Fallback JSON-LD job description.</p>"}
+    </script>
+    """
+    check(
+        "thoughtworks detail jsonld fallback",
+        parse_thoughtworks_detail_html(jsonld_html) == "Fallback JSON-LD job description.",
+    )
 
 
 def test_waaree_markdown_parser_maps_static_roles() -> None:
@@ -1581,6 +1743,7 @@ def main() -> None:
     test_icims_html_listing_parser_maps_job_cards()
     test_search_jobs_pagination_uses_p_param()
     test_publicis_search_payload_maps_india_docs()
+    test_publicis_detail_html_extracts_react_props_sections()
     test_cognizant_xml_parser_filters_india()
     test_apple_search_result_maps_india_job()
     test_tata_elxsi_listing_cards_parse()
@@ -1594,8 +1757,8 @@ def main() -> None:
     test_blackbrix_listing_and_detail_parsers()
     test_ashby_job_board_parser_maps_description_plain()
     test_trakstar_listing_fetches_detail_and_filters_india()
-    test_rippling_listing_and_detail_next_data_parse()
-    test_rippling_listing_dehydrated_state_parse()
+    test_rippling_api_listing_and_detail_payloads_parse()
+    test_rippling_provider_paginates_api_and_raises_partial_snapshot()
     test_workline_listing_and_detail_parse()
     test_peoplestrong_listing_payload_parse()
     test_ubs_brassring_embedded_results_parse()
@@ -1608,7 +1771,8 @@ def main() -> None:
     test_sap_jobs2web_accepts_bare_in_country_token()
     test_ripplehire_jobvolist_and_detail_payload_map_to_job()
     test_zoho_recruit_builds_company_specific_apply_url()
-    test_juspay_astro_parser_maps_embedded_india_jobs()
+    test_juspay_api_parser_maps_open_india_jobs()
+    test_thoughtworks_listing_and_detail_parse()
     test_waaree_markdown_parser_maps_static_roles()
     print("All direct endpoint provider tests passed.")
 

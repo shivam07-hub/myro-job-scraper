@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 import requests
 
 from config import REQUEST_TIMEOUT
+from providers._description_reuse import DescriptionReuse, Posting, Read
 from providers._paginate import Page, paginate
 from providers.base import ProviderResult, ScrapeReason
 from schema import Portal
@@ -25,6 +26,8 @@ from utils import is_india, strip_html
 _log = logging.getLogger("mirror")
 _DEFAULT_API_URL = "https://apic2.zwayam.com/jobs/search"
 _DETAIL_JD_MIN_CHARS = 1200
+DESCRIPTION_PARSER = "zwayam/2"
+_MAX_REFUSED_READS = 5
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -60,20 +63,34 @@ def _detail_endpoint(api_url: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}/jobs-service/v1/jobs/careersite"
 
 
-def _fetch_detail_jd(
+def _inline_jd(src: dict) -> str:
+    candidates = [
+        strip_html(src.get(field) or "")
+        for field in (
+            "mediumDescription",
+            "mediumDescriptionWithoutHtml",
+            "shortDescription",
+            "responsibility",
+            "additionalDetails",
+        )
+    ]
+    return max(candidates, key=len, default="")
+
+
+def _read_detail_jd(
     *,
     api_url: str,
     headers: dict,
     company_id: str,
     job_url: str,
     job_id: str,
-) -> str:
+) -> Read:
     """Fetch Zwayam's public job-view payload when search returns a card teaser."""
     payload = {
         "jobUrl": job_url,
         "externalSource": "CAREERSITE",
         "campusUrl": "empty",
-        "companyId": _decode_company_id(company_id),
+        "companyId": company_id,
         "jobId": job_id,
     }
     try:
@@ -87,14 +104,14 @@ def _fetch_detail_jd(
         data = response.json()
     except Exception as exc:
         _log.debug("    [Zwayam] detail unavailable for %s: %s", job_id, exc)
-        return ""
+        return Read.failed(type(exc).__name__)
 
     parts: list[str] = []
     for field in ("longDescription", "mediumDescriptionWithoutHtml", "shortDescription"):
         value = strip_html(data.get(field) or "") if isinstance(data, dict) else ""
         if value and value not in parts:
             parts.append(value)
-    return "\n\n".join(parts)
+    return Read.text("\n\n".join(parts))
 
 
 def _scrape_zwayam(portal: Portal, max_jobs: int | None = None) -> list[dict] | None:
@@ -102,6 +119,7 @@ def _scrape_zwayam(portal: Portal, max_jobs: int | None = None) -> list[dict] | 
     parsed = urlparse(careers_url)
     domain = portal.get("zwayam_domain") or parsed.netloc
     company_id = portal.get("zwayam_company_id", "")
+    decoded_company_id = _decode_company_id(company_id)
     india_only = portal.get("india_only", True)
     api_url = portal.get("zwayam_api_url") or _DEFAULT_API_URL
 
@@ -158,26 +176,16 @@ def _scrape_zwayam(portal: Portal, max_jobs: int | None = None) -> list[dict] | 
                 continue
 
             jid = str(src.get("id") or "")
-            slug = src.get("jobUrl") or jid
+            slug = str(src.get("jobUrl") or jid)
             careers_path = parsed.path.rstrip("/")
             careers_base = f"{parsed.scheme}://{domain}{careers_path}"
             apply_url = f"{careers_base}/job/{slug}" if slug else careers_url
             if jid and slug:
                 apply_url = f"{apply_url}?id={jid}"
 
-            raw_jd = strip_html(
-                src.get("shortDescription") or src.get("responsibility") or src.get("additionalDetails") or ""
-            )
-            if len(raw_jd) < _DETAIL_JD_MIN_CHARS and jid and slug:
-                detail_jd = _fetch_detail_jd(
-                    api_url=api_url,
-                    headers=headers,
-                    company_id=company_id,
-                    job_url=slug,
-                    job_id=jid,
-                )
-                if len(detail_jd) > len(raw_jd):
-                    raw_jd = detail_jd
+            # Persistent's search board uses companyId=14977 while each job record
+            # carries companyId=16344; the detail endpoint requires the job's own ID.
+            detail_company_id = str(src.get("companyId") or decoded_company_id)
 
             jobs.append({
                 "job_id":          jid,
@@ -185,17 +193,59 @@ def _scrape_zwayam(portal: Portal, max_jobs: int | None = None) -> list[dict] | 
                 "job_url":         apply_url,
                 "source_api_url":  api_url,
                 "business_unit":   src.get("departmentName") or src.get("segment"),
-                "raw_jd_text":     raw_jd,
+                "raw_jd_text":     _inline_jd(src),
                 "location_city":   loc,
                 "date_posted":     src.get("modifiedDate") or src.get("createdDate"),
                 "source_platform": "Zwayam",
                 "industry":        portal.get("industry", ""),
+                "_zwayam_slug":    slug,
+                "_zwayam_cid":     detail_company_id,
             })
 
             if max_jobs and len(jobs) >= max_jobs:
-                return jobs
+                break
+        if max_jobs and len(jobs) >= max_jobs:
+            break
 
     if not jobs and state["error_first"]:
         return None  # couldn't reach the API at all -> API_BLOCKED
+
+    need_detail = [
+        job for job in jobs
+        if len(job["raw_jd_text"]) < _DETAIL_JD_MIN_CHARS and job["job_id"] and job["_zwayam_slug"]
+    ]
+    if need_detail:
+        reuse = DescriptionReuse.load(
+            portal["company"],
+            parser=DESCRIPTION_PARSER,
+            platform="Zwayam",
+            lookback=3,
+            max_consecutive_failures=_MAX_REFUSED_READS,
+        )
+        postings = [
+            Posting(job["job_id"], job["title"], job["location_city"], ref=job)
+            for job in need_detail
+        ]
+        found = reuse.describe_all(
+            postings,
+            read=lambda p: _read_detail_jd(
+                api_url=api_url,
+                headers=headers,
+                company_id=p.ref["_zwayam_cid"],
+                job_url=p.ref["_zwayam_slug"],
+                job_id=p.ref["job_id"],
+            ),
+        )
+        for job, desc in zip(need_detail, found):
+            if len(desc.text) > len(job["raw_jd_text"]):
+                job["raw_jd_text"] = desc.text
+            job["description_source"] = desc.source
+            job["description_parser"] = DESCRIPTION_PARSER
+        reuse.log_summary(portal["company"])
+
+    for job in jobs:
+        job.pop("_zwayam_slug", None)
+        job.pop("_zwayam_cid", None)
+
     _log.info(f"    {len(jobs)} jobs via Zwayam ({portal['company']})")
     return jobs

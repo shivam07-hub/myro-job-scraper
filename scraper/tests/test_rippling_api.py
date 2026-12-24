@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 import requests
 
+from providers._description_reuse import DescriptionReuse
 from providers.base import PartialSnapshot, ScrapeReason
-from providers.rippling import RipplingProvider
+from providers.rippling import DESCRIPTION_PARSER, RipplingProvider
 
-ENDPOINT = "https://ats.rippling.com/api/v2/board/rippling/jobs"
+ENDPOINT = "https://api.rippling.com/platform/api/ats/v2/board/rippling/jobs"
+DETAIL_PREFIX = "https://api.rippling.com/platform/api/ats/v1/board/rippling/jobs/"
 PORTAL = {"company": "Rippling", "endpoint": ENDPOINT, "india_only": True, "industry": "Technology"}
 
 
@@ -22,16 +22,15 @@ def _item(job_id: str, country_code: str, name: str) -> dict:
     }
 
 
-def _detail_html(job_id: str) -> str:
-    payload = {"props": {"pageProps": {"apiData": {"jobPost": {
+def _detail_payload(job_id: str) -> dict:
+    return {
         "uuid": job_id,
         "name": f"Role {job_id}",
         "url": f"https://ats.rippling.com/rippling/jobs/{job_id}",
         "description": {"role": f"<p>Build payroll for {job_id}</p>"},
-        "workLocations": [{"name": "Bangalore, India"}],
+        "workLocations": ["Bangalore, India"],
         "department": {"name": "Engineering"},
-    }}}}}
-    return f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(payload)}</script>'
+    }
 
 
 class _Response:
@@ -47,8 +46,8 @@ class _Response:
 
 
 def test_board_api_pages_through_every_job_and_keeps_india(monkeypatch):
-    """The careers page stopped embedding its job list; the public board API
-    pages through all of it with the same item shape."""
+    """The careers page and ats.rippling.com return 403; api.rippling.com
+    pages listings (v2) and reads JSON details (v1)."""
     pages = {
         0: [_item("in-1", "IN", "Bangalore, India"), _item("us-1", "US", "New York, NY")],
         1: [_item("in-2", "IN", "Bangalore, India")],
@@ -58,9 +57,15 @@ def test_board_api_pages_through_every_job_and_keeps_india(monkeypatch):
         if url == ENDPOINT:
             page = params["page"]
             return _Response(payload={"items": pages.get(page, []), "page": page, "totalPages": 2})
-        return _Response(text=_detail_html(url.rsplit("/", 1)[1]))
+        if url.startswith(DETAIL_PREFIX):
+            return _Response(payload=_detail_payload(url.rsplit("/", 1)[1]))
+        raise AssertionError(f"Unexpected URL {url}")
 
     monkeypatch.setattr("providers.rippling.requests.get", fake_get)
+    monkeypatch.setattr(
+        "providers.rippling.DescriptionReuse.load",
+        classmethod(lambda cls, *a, **kw: DescriptionReuse({}, parser=DESCRIPTION_PARSER)),
+    )
 
     result = RipplingProvider().scrape(PORTAL)
 
@@ -75,7 +80,7 @@ def test_board_api_failure_after_first_page_is_partial(monkeypatch):
             return _Response(payload={"items": [_item("in-1", "IN", "Bangalore, India")], "totalPages": 2})
         if url == ENDPOINT:
             return _Response(status=503)
-        return _Response(text=_detail_html("in-1"))
+        return _Response(payload=_detail_payload("in-1"))
 
     monkeypatch.setattr("providers.rippling.requests.get", fake_get)
 

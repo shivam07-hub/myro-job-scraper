@@ -18,6 +18,7 @@ def _portal(company: str) -> dict:
 
 def test_direct_endpoint_routes() -> None:
     expected = {
+        "Accenture": "accenture_elastic",
         "Apple": "apple_jobs",
         "Cognizant": "cognizant_xml",
         "Google": "google_careers",
@@ -37,6 +38,7 @@ def test_direct_endpoint_routes() -> None:
         "DE Shaw": "deshaw_india",
         "IntouchCX": "intouchcx",
         "Microsoft": "microsoft_careers",
+        "MSCI": "msci_algolia",
         "Black Brix": "blackbrix_jobs",
         "ARM Holdings": "talentbrew",
         "Godrej Consumer Products": "phenom_ssr",
@@ -44,6 +46,9 @@ def test_direct_endpoint_routes() -> None:
         "Publicis Sapient": "publicis_sapient",
         "Samvardhana Motherson": "motherson_careers",
         "ServiceNow": "cognizant_xml",
+        "Societe Generale": "oracle",
+        "Thoughtworks": "thoughtworks",
+        "Visa": "workday",
         "InMobi": "greenhouse",
         "CRISIL": "zwayam",
         "NVIDIA": "pcsx",
@@ -51,7 +56,6 @@ def test_direct_endpoint_routes() -> None:
         "Qualcomm": "pcsx",
         "PayPal": "pcsx",
         "Snowflake": "ashby",
-        "Confluent": "ashby",
         "Rippling": "rippling",
         "Nutanix": "dejobs_rss",
         "Palo Alto Networks": "talentbrew",
@@ -87,6 +91,12 @@ def test_direct_endpoint_routes() -> None:
         "Flagright": "ashby",
         "Skylo Technologies": "ashby",
         "Cognition": "ashby",
+        "Sarvam AI": "ashby",
+        "Skyflow": "ashby",
+        "Lyric": "ashby",
+        "NETGEAR": "ashby",
+        "Pebl": "ashby",
+        "SentiLink": "ashby",
         "Costco Wholesale": "talent500",
         "Workday": "workday",
         "Sprinklr": "workday",
@@ -148,7 +158,7 @@ def test_direct_endpoint_routes() -> None:
         "ICICI Bank": "icici_careers",
         "Simon-Kucher & Partners": "cornerstone",
         "Virtusa": "virtusa_firecrawl",
-        "Kearney": "yello",
+        "Kearney": "workday",
         "Celonis": "greenhouse",
         "Glean": "greenhouse",
         "Boomi": "greenhouse",
@@ -214,11 +224,17 @@ def test_each_company_has_one_active_route() -> None:
     check("no duplicate companies", len(companies) == len(set(companies)))
 
 
+def test_every_active_portal_has_industry() -> None:
+    missing = sorted({p["company"] for p in parse_portals() if not (p.get("industry") or "").strip()})
+    check(f"every active portal has an industry mapping (missing={missing})", not missing)
+
+
 def main() -> None:
     test_direct_endpoint_routes()
     test_shared_phenom_boards_are_split_by_employer()
     test_godrej_board_is_split_by_real_employer()
     test_each_company_has_one_active_route()
+    test_every_active_portal_has_industry()
     print("All direct endpoint routing tests passed.")
 
 

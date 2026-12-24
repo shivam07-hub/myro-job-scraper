@@ -1,6 +1,6 @@
 # HANDOVER — Job Scraper & Skill Intelligence Pipeline
 
-**Audience:** incoming CTO · **Updated:** 2026-12-23 (first written 2026-06-08) · **Maintainer:** Shivam
+**Audience:** incoming CTO · **Updated:** 2026-12-24 (first written 2026-06-08) · **Maintainer:** Shivam
 
 A one-page orientation. Deep reference lives in `CLAUDE.md` (architecture,
 current state, pending work), `KNOWN_PORTALS.md` (per-portal config),
@@ -24,10 +24,10 @@ JS-opaque portals, not the default — it keeps cost and fragility down.
 ## 2. Architecture
 
 ```
-KNOWN_PORTALS.md            portal config (URL, ATS type, company)  ── 356 portals, 70 ATS types
+KNOWN_PORTALS.md            portal config (URL, ATS type, company)  ── 355 portals, 74 ATS types
         │
         ▼
-main.py + providers/        one module per ATS → direct API → raw jobs.json   ── 70 provider modules
+main.py + providers/        one module per ATS → direct API → raw jobs.json   ── 71 registered providers
         │
         ▼
 source_matching_facts.py    MANDATORY: stamps career_band + provenance (deterministic rules)
@@ -55,13 +55,13 @@ taxonomy drift.
 
 ---
 
-## 3. Current state (read-only, 2026-12-23)
+## 3. Current state (read-only, 2026-12-24)
 
 | Metric | Value |
 |---|---|
-| Active jobs in Supabase | 69,189 |
+| Active jobs in Supabase | 69,189 (snapshot 2026-12-23) |
 | Skill taxonomy | 35,108 Lightcast L3 skills |
-| Portals configured | 356 across 70 ATS types |
+| Portals configured | 355 across 74 active ATS types |
 | Enrichment backlog | about 1,000 jobs |
 | Last full publish | 2026-12-21: 235 companies, 51,185 openings seen |
 
@@ -70,7 +70,7 @@ taxonomy drift.
 ## 4. What works / what's pending
 
 **Works**
-- Direct-API scraping across 70 ATS types; "crack once, reuse forever" registries
+- Direct-API scraping across 74 active ATS types; "crack once, reuse forever" registries
   (`workday_registry.json`, `generic_registry.json`) so a solved portal stays solved.
 - Source-first publication: jobs go live without waiting for AI; summaries,
   role domains and embeddings arrive later as upgrades and never get overwritten
@@ -81,14 +81,16 @@ taxonomy drift.
   0-job companies into buckets (regression / param-suspect / needs-crack /
   blocked / cookie-needed), live-probes the recoverable routes, and proposes
   fixes as reviewable diffs.
-- Shared paginator `providers/_paginate.py` (zwayam and eightfold use it; the
-  other providers adopt it when next touched).
+- Shared paginator `providers/_paginate.py` (zwayam, eightfold, rippling, and others
+  use it; remaining providers adopt it when next touched).
 
 **Pending / known** (full list: `CLAUDE.md` → PENDING WORK)
-- Location release: database side live since 2026-10-07; code branch
-  `claude/blissful-mclean-a9f285` awaits review.
+- Next full hand-started run will verify the merged location rules (PR #42), newly
+  added/recovered direct portals (Accenture Elastic full-JD route, Publicis Sapient,
+  Rippling, Sanas, Persistent Systems, Juspay, Societe Generale, Thoughtworks, MSCI),
+  and first-run employer counts.
 - Workday challenges the reader on most tenants, so many of its jobs lack a description or age out unseen.
-- Portals with no durable route (Vehere, Avendus, IndusInd, Uber, Darwinbox boards) are parked.
+- Portals with no durable route (Vehere, Avendus, IndusInd, Uber, Confluent, Tech Mahindra, Darwinbox boards) are parked.
 - Scale-out toward 10k companies: the discovery engine works; execution is left.
 
 ---
