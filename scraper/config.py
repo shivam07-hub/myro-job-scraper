@@ -239,6 +239,13 @@ OUTPUT_BASE = os.getenv(
 ROLE_CARD_COMPANIES    = frozenset(
     name.strip() for name in os.getenv("ROLE_CARD_COMPANIES", "").split(",") if name.strip()
 )
+# Companies whose new jobs wait: a run updates the jobs Myro has and adds none.
+# Accenture's careers site lists 15,674 jobs Myro does not have (2026-12-24). They
+# come in once Myro shows one card per role (True_Yodha spec #82, step R4), which
+# removes this setting.
+KNOWN_JOBS_ONLY        = frozenset(
+    name.strip() for name in os.getenv("KNOWN_JOBS_ONLY", "Accenture").split(",") if name.strip()
+)
 # Reuse descriptions from the last complete run instead of re-reading every
 # posting's detail page (providers/_description_reuse.py). DESCRIPTION_REUSE=0
 # reads every description, as before.
