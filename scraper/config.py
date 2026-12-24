@@ -250,6 +250,10 @@ REQUEST_TIMEOUT        = int(os.getenv("REQUEST_TIMEOUT",        "30"))
 # integrators (Accenture ~3k India) are fully LISTED (metadata only — cheap) before the
 # quality-aware cap ranks and selects. Small tenants break naturally well below this.
 WORKDAY_MAX_JOBS       = int(os.getenv("WORKDAY_MAX_JOBS",       "100000"))
+# A list past Workday's 2,000 ceiling is read in parts, to see which jobs are still
+# listed (providers/_workday_slices.py). Accenture takes about 2,300 pages, an
+# hour. 0 turns it off.
+WORKDAY_SLICE_MAX_PAGES = int(os.getenv("WORKDAY_SLICE_MAX_PAGES", "4000"))
 # Default JD-fetch cap for the standard path; the quality-cap path passes an explicit
 # limit == the company cap so JDs are fetched for exactly the selected set.
 WORKDAY_JD_FETCH_LIMIT = int(os.getenv("WORKDAY_JD_FETCH_LIMIT", "500"))

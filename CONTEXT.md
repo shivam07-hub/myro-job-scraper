@@ -25,7 +25,7 @@ What a run saw about a posting, dated when the company's list was read, not when
 _Avoid_: lifecycle update, status write
 
 **Truncated listing**:
-A provider listing that stopped before its end, like Workday past about 2,000 postings. What it showed is open; what it did not reach proves nothing. The run publishes and stamps what it saw, records `partial`, and closes nothing.
+A provider listing that stopped before its end, like Workday past about 2,000 postings. What it showed is open; what it did not reach proves nothing. The run publishes and stamps what it saw, records `partial`, and closes nothing. Past Workday's ceiling the list is also read in parts, by its own filters (`providers/_workday_slices.py`): that confirms the jobs Myro already has, and adds none.
 _Avoid_: capped run (a company cap is a choice; this is the source stopping)
 
 **Unread description**:

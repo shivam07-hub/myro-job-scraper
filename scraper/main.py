@@ -363,6 +363,7 @@ def run(portals: list[dict], skip_enrich: bool, log: logging.Logger,
                 output_base=output_base,
                 run_id=_run_id,
                 run_date=run_date,
+                also_listed=scrape_result.also_listed,
             )
             log.info(f"  Saved {new_count} new jobs → {path}")
             if checkpoint:
