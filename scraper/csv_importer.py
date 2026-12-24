@@ -1433,15 +1433,6 @@ def _company_and_provider(json_path: Path) -> tuple[str, str]:
     return str(first.get("company_name") or folder), str(first.get("source_platform") or "unknown")
 
 
-def _job_ids_of_company(sb: Client, company: str) -> set[str]:
-    rows = read_all_rows(
-        lambda: sb.table("jobs").select("job_id").eq("company_name", company),
-        order_column="job_id",
-        page_size=1000,
-    )
-    return {str(row["job_id"]) for row in rows}
-
-
 def import_file(
     sb: Client,
     json_path: Path,
@@ -1537,12 +1528,6 @@ def import_file(
     source_job_ids = [str(job.get("job_id") or "") for job in jobs]
     # Read-only, so a dry run sees the ids a real run would publish.
     _namespace_cross_company_collisions(sb, jobs)
-    if company in config.KNOWN_JOBS_ONLY:
-        known = _job_ids_of_company(sb, company)
-        listed = [(source_id, job) for source_id, job in zip(source_job_ids, jobs) if str(job.get("job_id")) in known]
-        log.info("  %s: %d new jobs wait, %d updated (KNOWN_JOBS_ONLY)", company, len(jobs) - len(listed), len(listed))
-        source_job_ids = [source_id for source_id, _job in listed]
-        jobs = [job for _source_id, job in listed]
     local_unknown = 0
     if not dry_run:
         jobs_written, local_unknown = _upsert_jobs(
