@@ -122,6 +122,20 @@ def test_bounded_cap_reads_single_pass_without_slicing() -> None:
     assert seen_filters == [[]]
 
 
+def test_a_job_missing_here_is_never_closed(monkeypatch) -> None:
+    """1 in 8 jobs open on Accenture's Workday is not in this index. A run marked
+    whole would have closed 2,376 live jobs on 2026-12-24."""
+    monkeypatch.setattr(
+        "providers.accenture_elastic._post_query",
+        lambda *_args, **_kwargs: {"totalHits": {"total": 1, "overMaxHits": "False"}, "data": [_doc("R1")]},
+    )
+
+    result = AccentureElasticProvider().scrape(_PORTAL)
+
+    assert result.reason == ScrapeReason.SUCCESS
+    assert [job["listing_truncated"] for job in result.jobs] == [True]
+
+
 def test_mid_run_failure_raises_partial_snapshot() -> None:
     def fake_query(start: int, size: int, filters: list[dict]) -> dict:
         if not filters:

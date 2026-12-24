@@ -14,6 +14,10 @@ response's own aggregation buckets (``location.keyword``, then
 ``yearsOfExperience.keyword`` for cities above the ceiling such as Bengaluru,
 with ``areaOfInterestTitle.keyword`` as a further fallback) and deduplicates by
 ``requisitionId``.
+
+It is not Accenture's whole list. On 2026-12-24 it held 14,142 of 16,117 jobs that
+Workday, where people apply, had listed an hour before. So a job missing here may
+well be open, and a run from here closes nothing (``listing_truncated``).
 """
 from __future__ import annotations
 
@@ -312,4 +316,6 @@ class AccentureElasticProvider:
         except Exception as exc:
             _log.warning("    [AccentureElastic] failed: %s", exc)
             return ProviderResult.error(ScrapeReason.API_BLOCKED, str(exc))
+        for job in jobs:
+            job["listing_truncated"] = True
         return ProviderResult.success(jobs)
