@@ -1,13 +1,12 @@
 # Upskilling Question Bank
 
-This package builds verified MCQs for the four approved pilot skills:
+This package builds verified L1–L5 MCQs for any skill in `public.skills`.
+`pilot_sources.json` is the default 4-skill manifest (`Machine Learning`,
+`Product Strategy`, `Management Consulting`, `Financial Accounting`); pass
+`--manifest <path.json>` with any `skills.taxonomy_key` entries (e.g. user-saved
+skills missing L1–L5 coverage) to expand the bank.
 
-- Machine Learning
-- Product Strategy
-- Management Consulting
-- Financial Accounting
-
-It is isolated from the jobs pipeline and uses LM Studio only.
+It is isolated from the jobs pipeline and uses local LM Studio only.
 
 ## Candidate Input
 

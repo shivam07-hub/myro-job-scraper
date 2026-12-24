@@ -1191,6 +1191,65 @@ def parse_portals(path: str = PORTALS_PATH) -> list[Portal]:
     return portals
 
 
+_DIRECT_CAREERS_ONLY_TOKENS = (
+    'parked', 'blocked', 'antibot', 'cloudflare', 'turnstile', 'akamai',
+    '403', '429', 'virtusa_firecrawl', 'motherson_careers',
+)
+
+
+def parse_direct_careers_directory(path: str = PORTALS_PATH) -> list[dict[str, str]]:
+    """Return official career-page links for blocked, parked, or anti-bot companies.
+
+    Single source of truth derived directly from KNOWN_PORTALS.md,
+    workday_registry.json, and company_industries.json so Myro can link
+    candidates straight to a company's official careers page when automated
+    scraping is blocked or parked.
+    """
+    text = Path(path).read_text(encoding='utf-8')
+    raw_sections = re.split(r'\n## ', '\n' + text)
+    blocked_wd = {
+        k for k, v in _load_workday_registry().items()
+        if isinstance(v, dict) and v.get('blocked')
+    }
+    skip_words = {'HOW TO', 'NO INDIA', 'SCRAPE_QUEUE', 'FIELD MAP', 'KNOWN_PORTALS'}
+
+    entries: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for section in raw_sections:
+        lines = section.splitlines()
+        if not lines:
+            continue
+        header = lines[0].lstrip('#').strip()
+        if any(w in header.upper() for w in skip_words):
+            continue
+        for r in _parse_table(lines[1:]):
+            company = (r.get('Company') or '').strip()
+            careers_url = (r.get('Careers URL') or '').strip()
+            status = (r.get('Status') or '').strip()
+            if not company or not careers_url.startswith('http'):
+                continue
+            if '↪️' in status or company.lower() in seen:
+                continue
+            low = status.lower()
+            is_wd_blocked = company in blocked_wd
+            is_parked_or_blocked = (
+                any(tok in low for tok in _DIRECT_CAREERS_ONLY_TOKENS)
+                and '✅' not in status
+            )
+            is_cf_challenged = company in ('Virtusa', 'Samvardhana Motherson', 'Wells Fargo')
+            if not (is_wd_blocked or is_parked_or_blocked or is_cf_challenged):
+                continue
+            seen.add(company.lower())
+            entries.append({
+                'company': company,
+                'industry': _industry(company),
+                'careers_url': careers_url,
+                'section': header,
+                'status': status,
+            })
+    return entries
+
+
 if __name__ == '__main__':
     for p in parse_portals():
         flag = '🌐' if p['js_required'] else '⚡'

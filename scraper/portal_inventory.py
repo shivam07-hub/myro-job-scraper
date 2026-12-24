@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from config import PORTALS_PATH
-from portal_reader import parse_portals
+from portal_reader import parse_direct_careers_directory, parse_portals
 from providers.base import ScrapeReason
 from providers.registry import probe_scrape
 
@@ -501,11 +501,29 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--offset", type=int, default=0, help="Skip the first N parsed portals for batched probes")
     parser.add_argument("--quiet", action="store_true", help="Suppress per-company probe progress")
     parser.add_argument("--output-dir", default="../logs", help="Directory for JSON/Markdown reports")
+    parser.add_argument(
+        "--direct-careers-out",
+        default="",
+        help="Export blocked/parked/anti-bot company career page URLs to this JSON file and exit",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    if args.direct_careers_out:
+        out_path = Path(args.direct_careers_out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        entries = parse_direct_careers_directory()
+        payload = {
+            "generated_at": datetime.now().isoformat(),
+            "count": len(entries),
+            "companies": entries,
+        }
+        out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"Direct careers directory written: {out_path} ({len(entries)} companies)")
+        return
+
     if args.merge:
         inventory = merge_inventory_files([Path(p) for p in args.merge])
         json_path, md_path = write_reports(inventory, Path(args.output_dir))

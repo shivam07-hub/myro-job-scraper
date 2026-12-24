@@ -57,3 +57,12 @@ def test_cli_accepts_resume_run_and_preflight_only() -> None:
     assert args.resume_run == "qb_20260611_120000"
     assert args.preflight_only is True
 
+
+def test_cli_accepts_non_pilot_manifest_skills() -> None:
+    custom = SourceManifest(
+        skills=(PilotSkill(skill_key="Python"), PilotSkill(skill_key="SQL")),
+    )
+    args = build_parser().parse_args(["--input", "saved.jsonl", "--skill", "Python"])
+
+    assert selected_skill_keys(args, custom) == ("Python",)
+

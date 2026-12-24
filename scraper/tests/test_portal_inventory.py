@@ -246,6 +246,23 @@ def test_select_inventory_rows_uses_source_position_when_index_missing() -> None
     check("missing index preserves later source row position", selected.source_index_by_company["Fallback Co"] == 2)
 
 
+def test_direct_careers_directory_returns_verified_blocked_company_urls() -> None:
+    from portal_reader import parse_direct_careers_directory
+
+    entries = parse_direct_careers_directory()
+    by_company = {e["company"]: e for e in entries}
+    check("direct careers directory non-empty", len(entries) >= 20)
+    for expected in ("Virtusa", "Wells Fargo", "Tech Mahindra", "Confluent", "Uber", "IBM"):
+        check(
+            f"direct careers includes {expected}",
+            expected in by_company and by_company[expected]["careers_url"].startswith("http"),
+        )
+    check(
+        "every direct careers entry has industry",
+        all((e.get("industry") or "").strip() for e in entries),
+    )
+
+
 def main() -> None:
     test_classification()
     test_summary()
@@ -260,6 +277,7 @@ def main() -> None:
     test_merge_inventory_files()
     test_select_inventory_rows_for_docker_reprobe()
     test_select_inventory_rows_uses_source_position_when_index_missing()
+    test_direct_careers_directory_returns_verified_blocked_company_urls()
     print("All portal inventory tests passed.")
 
 

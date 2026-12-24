@@ -165,6 +165,12 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | LinkedIn | https://jobs.smartrecruiters.com/LinkedIn3 | LinkedIn3 | 18 | ✅ HARVESTED 2026-06-13 (board-directory harvest) — SR API `country=in`, 18 India jobs; JD in `jobAd.sections.jobDescription` |
 | H&M | https://careers.smartrecruiters.com/HMGroup | HMGroup | 131 | ✅ RECRACKED 2026-08-13 — direct SmartRecruiters board replaces the now-403 WordPress proxy; `country=in` returns 131 current India jobs with detail JDs |
 | Swiggy | https://careers.swiggy.in | SWIGGY | 154 | ✅ RECRACKED 2026-12-01 — moved from MyNextHire (subscription expired) to SmartRecruiters; ID from the au.smrtr.io links on careers.swiggy.in; 154 with `country=in` |
+| T-Systems India | https://careers.smartrecruiters.com/t-systemsictindiapvtltd1 | t-systemsictindiapvtltd1 | 53 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 53 India jobs (Deutsche Telekom IT hub, Pune/Bengaluru) |
+| WNS Global Services | https://careers.smartrecruiters.com/WNSGlobalServices144 | WNSGlobalServices144 | 48 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 48 India jobs (Pune/Bengaluru/Mumbai/Gurgaon) |
+| Entain | https://careers.smartrecruiters.com/Entain | Entain | 14 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 14 India jobs (Hyderabad/Pune tech hub) |
+| Blend360 | https://careers.smartrecruiters.com/Blend360 | Blend360 | 11 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 11 India jobs (data & AI engineering, Hyderabad) |
+| Applus+ IDIADA | https://careers.smartrecruiters.com/ApplusIDIADA1 | ApplusIDIADA1 | 9 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 9 India jobs (automotive engineering, Pune) |
+| Mirafra Technologies | https://careers.smartrecruiters.com/MirafraTechnology | MirafraTechnology | 7 | ✅ HARVESTED 2026-12-24 — SR API `country=in`, 7 India jobs (semiconductor/VLSI engineering) |
 
 ---
 
@@ -232,6 +238,18 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Boomi | https://boomi.com/company/careers/ | boomilp | 26 | ✅ VALIDATED 2026-07-12 via career-ops audit — direct Greenhouse API; India locations and full JDs in `content` |
 | Hightouch | https://hightouch.com/careers | hightouch | 2 | ✅ VALIDATED 2026-07-12 via career-ops audit — direct Greenhouse API; India locations and full JDs in `content` |
 | Hootsuite | https://careers.hootsuite.com/ | hootsuite | 1 | ✅ VALIDATED 2026-07-12 via career-ops audit — direct Greenhouse API; India location and full JD in `content` |
+| Sigmoid | https://boards.greenhouse.io/sigmoid | sigmoid | 45 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 45 India jobs (data engineering & AI, Bengaluru); full JDs in `content` |
+| Instawork | https://boards.greenhouse.io/instawork | instawork | 41 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 41 India jobs (Bengaluru hub); full JDs in `content` |
+| Ensono | https://boards.greenhouse.io/ensono | ensono | 41 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 41 India jobs (Pune/Bengaluru/Hyderabad/Chennai); full JDs in `content` |
+| Emergent Labs | https://boards.greenhouse.io/emergentlabsinc | emergentlabsinc | 20 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 20 India jobs (Bengaluru); full JDs in `content` |
+| PayPay India | https://boards.greenhouse.io/pay2dc | pay2dc | 12 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 12 India jobs (PayPay India R&D); full JDs in `content` |
+| Code and Theory | https://boards.greenhouse.io/codeandtheory | codeandtheory | 8 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 8 India jobs; full JDs in `content` |
+| Samsara | https://boards.greenhouse.io/samsara | samsara | 7 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 7 India jobs; full JDs in `content` |
+| EarnIn | https://boards.greenhouse.io/earnin | earnin | 6 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 6 India jobs; full JDs in `content` |
+| Jumio | https://boards.greenhouse.io/jumio | jumio | 4 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 4 India jobs; full JDs in `content` |
+| Bugcrowd | https://boards.greenhouse.io/bugcrowd | bugcrowd | 3 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 3 India jobs; full JDs in `content` |
+| DigiCert | https://boards.greenhouse.io/digicert | digicert | 3 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 3 India jobs; full JDs in `content` |
+| Neo4j | https://boards.greenhouse.io/neo4j | neo4j | 3 | ✅ HARVESTED 2026-12-24 — Greenhouse API, 3 India jobs (Bengaluru); full JDs in `content` |
 
 ---
 
@@ -261,6 +279,26 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Sarvam AI | https://www.sarvam.ai/careers | sarvam | 56 | ✅ CRACKED 2026-06-04 — consolidated into ASHBY COMPANIES 2026-12-24; direct Ashby Posting API |
 | Skyflow | https://www.skyflow.com/careers | skyflow | 13 | ✅ CRACKED 2026-06-04 — consolidated into ASHBY COMPANIES 2026-12-24; direct Ashby Posting API |
 | Cognition | https://cognition.ai/careers | cognition | 2 | ✅ CRACKED 2026-05-22 — consolidated into ASHBY COMPANIES 2026-12-24; direct Ashby Posting API |
+| Airbound | https://jobs.ashbyhq.com/airbound | airbound | 20 | ✅ HARVESTED 2026-12-24 — Ashby API, 20 India jobs (Bengaluru) |
+| Kandou AI | https://jobs.ashbyhq.com/kandou-ai | kandou-ai | 20 | ✅ HARVESTED 2026-12-24 — Ashby API, 20 India jobs (Bengaluru/Hyderabad/Pune) |
+| G2 | https://jobs.ashbyhq.com/g2 | g2 | 17 | ✅ HARVESTED 2026-12-24 — Ashby API, 17 India jobs (Bengaluru) |
+| Bureau | https://jobs.ashbyhq.com/bureau | bureau | 16 | ✅ HARVESTED 2026-12-24 — Ashby API, 16 India jobs (Bengaluru/Mumbai) |
+| Ema | https://jobs.ashbyhq.com/ema | ema | 13 | ✅ HARVESTED 2026-12-24 — Ashby API, 13 India jobs (Bengaluru) |
+| CertifyOS | https://jobs.ashbyhq.com/certifyos | certifyos | 12 | ✅ HARVESTED 2026-12-24 — Ashby API, 12 India jobs |
+| Kong | https://jobs.ashbyhq.com/kong | kong | 11 | ✅ HARVESTED 2026-12-24 — Ashby API, 11 India jobs (Bengaluru/Mumbai) |
+| AiPrise | https://jobs.ashbyhq.com/aiprise | aiprise | 8 | ✅ HARVESTED 2026-12-24 — Ashby API, 8 India jobs (Bengaluru) |
+| SiteMinder | https://jobs.ashbyhq.com/siteminder | siteminder | 7 | ✅ HARVESTED 2026-12-24 — Ashby API, 7 India jobs |
+| WisdomAI | https://jobs.ashbyhq.com/wisdom-ai | wisdom-ai | 7 | ✅ HARVESTED 2026-12-24 — Ashby API, 7 India jobs (Bengaluru) |
+| Headout | https://jobs.ashbyhq.com/headout | headout | 6 | ✅ HARVESTED 2026-12-24 — Ashby API, 6 India jobs (Bengaluru) |
+| CodeRabbit | https://jobs.ashbyhq.com/coderabbit | coderabbit | 4 | ✅ HARVESTED 2026-12-24 — Ashby API, 4 India jobs (Bengaluru) |
+| Articul8 | https://jobs.ashbyhq.com/articul8 | articul8 | 3 | ✅ HARVESTED 2026-12-24 — Ashby API, 3 India jobs |
+| Build AI | https://jobs.ashbyhq.com/build-ai | build-ai | 3 | ✅ HARVESTED 2026-12-24 — Ashby API, 3 India jobs |
+| Axelera AI | https://jobs.ashbyhq.com/axelera | axelera | 2 | ✅ HARVESTED 2026-12-24 — Ashby API, 2 India jobs |
+| Blitzy | https://jobs.ashbyhq.com/blitzy | blitzy | 2 | ✅ HARVESTED 2026-12-24 — Ashby API, 2 India jobs |
+| Broccoli | https://jobs.ashbyhq.com/broccoli | broccoli | 2 | ✅ HARVESTED 2026-12-24 — Ashby API, 2 India jobs |
+| HackerOne | https://jobs.ashbyhq.com/hackerone | hackerone | 2 | ✅ HARVESTED 2026-12-24 — Ashby API, 2 India jobs |
+| Supa Health | https://jobs.ashbyhq.com/supa | supa | 2 | ✅ HARVESTED 2026-12-24 — Ashby API, 2 India jobs (Bengaluru) |
+| Overview | https://jobs.ashbyhq.com/overview | overview | 1 | ✅ HARVESTED 2026-12-24 — Ashby API, 1 India job (Bengaluru) |
 | ElevenLabs | https://elevenlabs.io/careers | elevenlabs | 16 | ⚠️ REVIEW — India appears mainly in secondary/multi-location eligibility; do not promote until location semantics are manually confirmed |
 
 ---
@@ -296,6 +334,8 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 | Coupa | https://jobs.lever.co/coupa | coupa | 11 | ✅ HARVESTED 2026-06-13 — Lever API, 11 India roles; full JDs in `descriptionPlain` |
 | Resilinc | https://jobs.lever.co/resilinc | resilinc | 3 | ✅ HARVESTED 2026-06-13 — Lever API, 3 India roles; full JDs in `descriptionPlain` |
 | Binance | https://jobs.lever.co/binance | binance | 1 | ✅ HARVESTED 2026-06-13 — Lever API, 1 India role; full JDs in `descriptionPlain` |
+| Nium | https://jobs.lever.co/nium | nium | 14 | ✅ HARVESTED 2026-12-24 — Lever API, 14 India roles; full JDs in `descriptionPlain` |
+| ION Group | https://jobs.lever.co/ion | ion | 12 | ✅ HARVESTED 2026-12-24 — Lever API, 12 India roles (Noida/Bengaluru); full JDs in `descriptionPlain` |
 
 ---
 
