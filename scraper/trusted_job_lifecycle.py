@@ -123,7 +123,7 @@ def sync_company_run(
         return assess_source_run(current_count=observed, prior_good_count=None)
 
     company_id = _resolve_company(sb, company)
-    _tag_company(sb, current_ids, company_id)
+    _tag_company(sb, current_ids, company_id, company)
     existing = _fetch_company_jobs(sb, company_id)
     now = datetime.now(timezone.utc)
     prior_good = _prior_good_count(sb, company_id, existing, now)
@@ -334,14 +334,22 @@ def _resolve_company(sb: Any, company: str) -> str:
     return str(data)
 
 
-def _tag_company(sb: Any, job_ids: set[str], company_id: str) -> None:
+def _tag_company(sb: Any, job_ids: set[str], company_id: str, company: str) -> None:
     """Give untagged jobs their company. One without it is never compared, so it
-    could never be found missing."""
+    could never be found missing.
+
+    The jobs on today's list are tagged by id. One that left the list before it
+    was ever tagged is found by the company's name: on 2026-12-24 that was all
+    187 live jobs a complete list had stopped showing.
+    """
     ids = sorted(job_ids)
     for start in range(0, len(ids), _BATCH_SIZE):
         sb.table("jobs").update({"company_id": company_id}).in_(
             "job_id", ids[start:start + _BATCH_SIZE]
         ).is_("company_id", "null").execute()
+    sb.table("jobs").update({"company_id": company_id}).eq(
+        "company_name", company
+    ).eq("ingestion_source", "scraper").is_("company_id", "null").execute()
 
 
 def _fetch_company_jobs(sb: Any, company_id: str) -> list[dict[str, Any]]:
