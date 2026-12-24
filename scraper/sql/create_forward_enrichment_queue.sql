@@ -1,3 +1,9 @@
+-- SUPERSEDED IN PART, 2026-12-24. Do not run this again: it would undo two fixes.
+-- `private.queue_job_enrichment_change`, `public.claim_job_enrichment` and
+-- `public.read_priority_job_enrichment` are now defined in True_Yodha, migrations
+-- 20261224190000 (a changed text gets its skills read again) and 20261224200000
+-- (AI reads one opening per role).
+--
 -- Forward-only asynchronous job enrichment.
 --
 -- IMPORTANT:

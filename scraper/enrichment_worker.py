@@ -274,9 +274,11 @@ def process_message(
         _archive(queue, message)
         return ProcessOutcome("not_enrichable")
 
+    # The claim also answers: another opening of this role may already have been
+    # read, and then the database fills this one in and hands nothing over.
     if not message.claimed and not store.mark_processing(message.job_id, message.source_hash):
         _archive(queue, message)
-        return ProcessOutcome("claim_lost")
+        return ProcessOutcome("answered_or_claimed")
 
     work = dict(job)
     work["skills"] = []
