@@ -221,6 +221,24 @@ def test_renamed_job_closes_when_missing_from_a_complete_run(tmp_path) -> None:
     assert db.told[-1] == ("missing", {"nokia::29401"})
 
 
+def test_a_job_that_left_before_it_was_tied_to_its_company_is_missed(tmp_path) -> None:
+    """187 live jobs on 2026-12-24 had left their company's list and stayed up."""
+    db = _wesco_owns("29401")
+    untied = {"company_id": None, "is_active": True, "listing_confidence": "active"}
+    db.tables["jobs"] += [
+        {**untied, "job_id": "gone", "company_name": "Nokia", "ingestion_source": "scraper"},
+        {**untied, "job_id": "saved-by-hand", "company_name": "Nokia", "ingestion_source": "extension"},
+        {**untied, "job_id": "someone-else", "company_name": "WESCO", "ingestion_source": "scraper"},
+    ]
+
+    _publish(db, tmp_path, "Nokia", ["100", "200"], "2026_11_01")
+
+    assert db.told[-1] == ("missing", {"gone"})
+    assert db.job("gone")["company_id"] == "nokia-id"
+    assert db.job("saved-by-hand")["company_id"] is None
+    assert db.job("someone-else")["company_id"] is None
+
+
 def test_source_run_counts_the_renamed_job(tmp_path) -> None:
     db = _wesco_owns("29401")
 
