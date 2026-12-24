@@ -70,6 +70,7 @@ from location_vocab import (  # noqa: E402
     is_india_state,
     states_in,
 )
+from postgrest_pages import read_all_rows  # noqa: E402
 from role_card import fold_into_role_cards  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
 import scrape_outcomes  # noqa: E402
@@ -1456,6 +1457,15 @@ def _fold_role_cards(company: str, jobs: list[dict]) -> list[dict]:
     return cards
 
 
+def _job_ids_of_company(sb: Client, company: str) -> set[str]:
+    rows = read_all_rows(
+        lambda: sb.table("jobs").select("job_id").eq("company_name", company),
+        order_column="job_id",
+        page_size=1000,
+    )
+    return {str(row["job_id"]) for row in rows}
+
+
 def import_file(
     sb: Client,
     json_path: Path,
@@ -1554,6 +1564,12 @@ def import_file(
     source_job_ids = [str(job.get("job_id") or "") for job in jobs]
     # Read-only, so a dry run sees the ids a real run would publish.
     _namespace_cross_company_collisions(sb, jobs)
+    if company in config.KNOWN_JOBS_ONLY:
+        known = _job_ids_of_company(sb, company)
+        listed = [(source_id, job) for source_id, job in zip(source_job_ids, jobs) if str(job.get("job_id")) in known]
+        log.info("  %s: %d new jobs wait, %d updated (KNOWN_JOBS_ONLY)", company, len(jobs) - len(listed), len(listed))
+        source_job_ids = [source_id for source_id, _job in listed]
+        jobs = [job for _source_id, job in listed]
     local_unknown = 0
     if not dry_run:
         jobs_written, local_unknown = _upsert_jobs(
