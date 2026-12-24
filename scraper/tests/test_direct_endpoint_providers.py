@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import re
 
+import requests
+
 import providers.generic_json as generic_json
 import providers.talent500 as talent500
 import providers.trakstar as trakstar
@@ -16,16 +18,13 @@ from providers.deshaw_india import parse_deshaw_next_data
 from providers.google_careers import parse_google_careers_html
 from providers.hilabs_careers import parse_hilabs_html
 from providers.icims_html import parse_icims_html_listing
-from providers.intouchcx import (
-    parse_dayforce_next_data,
-    parse_intouchcx_feed,
-    parse_legacy_intouchcx_detail,
-)
+from providers import intouchcx
 from providers.blackbrix_jobs import (
     parse_blackbrix_detail,
     parse_blackbrix_listing_items,
 )
 from providers.ashby import parse_ashby_job_board
+from providers.base import ScrapeReason
 from providers.dejobs_rss import parse_dejobs_rss
 from providers.microsoft_careers import (
     parse_microsoft_detail_payload,
@@ -485,92 +484,85 @@ def test_deshaw_next_data_parser_maps_public_regular_jobs() -> None:
     check("deshaw apply url", jobs[0]["job_url"].endswith("/recruit/jobs/Ads/Link/Core-Tech-Principal-Manager-Tech-Treasury-Tech-6760"))
 
 
-def test_intouchcx_feed_filters_india_and_maps_ids() -> None:
-    payload = {
-        "jobs": [
-            {
-                "job": "Customer Service Representative",
-                "link": "https://apply.intouchcx.com/3",
-                "location": "Mesa, Arizona, United States",
-            },
-            {
-                "job": "Customer Service Associate Voice",
-                "link": "https://apply.intouchcx.com/153",
-                "location": "Bengaluru, India",
-            },
-            {
-                "job": "Full Stack Developer ",
-                "link": "https://jobs.dayforcehcm.com/en-CA/intouchcx/CANDIDATEPORTAL/jobs/10082",
-                "location": "Hyderabad, India",
-            },
-        ]
+_DAYFORCE = {
+    "company": "IntouchCX",
+    "endpoint": "https://jobs.dayforcehcm.com/en-CA/intouchcx/CANDIDATEPORTAL",
+    "industry": "Customer Experience",
+    "india_only": True,
+}
+
+
+def _dayforce_posting(number: int, country: str = "IN") -> dict:
+    return {
+        "jobPostingId": number,
+        "jobTitle": "Full Stack Developer ",
+        "jobDescription": "<p>We are seeking a Full Stack Developer.</p>",
+        "postingStartTimestampUTC": "2025-05-28T08:00:00+00:00",
+        "postingLocations": [{"formattedAddress": "Hyderabad, Telangana, India", "isoCountryCode": country}],
     }
-    jobs = parse_intouchcx_feed(
-        payload,
-        {
-            "company": "IntouchCX",
-            "endpoint": "https://www.intouchcx.com/wp-json/intouchcx/v1/jobs?country=India",
-            "industry": "Customer Experience",
-            "india_only": True,
-        },
-    )
-    check("intouchcx india count", len(jobs) == 2)
-    check("intouchcx legacy id", jobs[0]["job_id"] == "intouchcx-apply-153")
-    check("intouchcx dayforce id", jobs[1]["job_id"] == "intouchcx-dayforce-10082")
-    check("intouchcx title stripped", jobs[1]["title"] == "Full Stack Developer")
-    check("intouchcx source platform", jobs[1]["source_platform"] == "IntouchCX")
 
 
-def test_intouchcx_legacy_detail_extracts_application_body() -> None:
-    html = """
-    <div class="application-body in" style="font-family: Poppins;">
-      <p><strong>About the Job</strong></p>
-      <p>We are looking for a customer support associate.</p>
-      <ul><li>Handle customer calls end to end.</li></ul>
-    </div>
-    <div class="application-buttons text-center"></div>
-    """
-    text = parse_legacy_intouchcx_detail(html)
-    check("intouchcx legacy jd text", "customer support associate" in text)
-    check("intouchcx legacy jd list text", "Handle customer calls" in text)
+class _DayforcePortal:
+    """The portal's own three calls: the page, its token, its search."""
+
+    def __init__(self, postings, total=None, fails_at=None):
+        self.postings, self.total, self.fails_at = postings, total or len(postings), fails_at
+        self.headers = {}
+
+    def get(self, url, **_kwargs):
+        return _DayforceAnswer({"csrfToken": "t"})
+
+    def post(self, url, *, headers, json, **_kwargs):
+        assert url == "https://jobs.dayforcehcm.com/api/geo/intouchcx/jobposting/search"
+        assert headers == {"X-CSRF-TOKEN": "t"}
+        start = json["paginationStart"]
+        if self.fails_at is not None and start >= self.fails_at:
+            raise requests.ConnectionError("dropped")
+        return _DayforceAnswer({"maxCount": self.total, "jobPostings": self.postings[start:start + 25]})
 
 
-def test_intouchcx_dayforce_next_data_extracts_detail() -> None:
-    html = """
-    <script id="__NEXT_DATA__" type="application/json">
-    {
-      "props": {
-        "pageProps": {
-          "jobData": {
-            "jobPostingId": 10082,
-            "jobTitle": "Full Stack Developer ",
-            "postingStartTimestampUTC": "2025-05-28T08:00:00+00:00",
-            "jobPostingContent": {
-              "jobDescriptionHeader": "<p><strong>About IntouchCX</strong></p>",
-              "jobDescription": "<p>We are seeking a Full Stack Developer.</p><ul><li>Must have Angular experience.</li></ul>",
-              "jobDescriptionFooter": null
-            },
-            "postingLocations": [
-              {
-                "formattedAddress": "Hyderabad, Telangana, India",
-                "cityName": "Hyderabad",
-                "isoCountryCode": "IN"
-              }
-            ],
-            "jobPostingAttributes": [
-              {"name": "PayType", "value": "Salary"}
-            ]
-          }
-        }
-      }
-    }
-    </script>
-    """
-    detail = parse_dayforce_next_data(html)
-    check("intouchcx dayforce title", detail["title"] == "Full Stack Developer")
-    check("intouchcx dayforce jd", "Angular experience" in detail["raw_jd_text"])
-    check("intouchcx dayforce location", detail["location_city"] == "Hyderabad, Telangana, India")
-    check("intouchcx dayforce date", detail["date_posted"] == "2025-05-28T08:00:00+00:00")
+class _DayforceAnswer:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+def _scrape_dayforce(monkeypatch, portal):
+    monkeypatch.setattr(intouchcx.requests, "Session", lambda: portal)
+    monkeypatch.setattr(intouchcx, "_PAUSE_SECONDS", 0)
+    return intouchcx.IntouchCXProvider().scrape(_DAYFORCE)
+
+
+def test_intouchcx_reads_every_page_and_keeps_india(monkeypatch) -> None:
+    postings = [_dayforce_posting(n, "IN" if n % 2 else "PH") for n in range(1, 61)]
+
+    result = _scrape_dayforce(monkeypatch, _DayforcePortal(postings))
+
+    assert result.reason is ScrapeReason.SUCCESS and len(result.jobs) == 30
+    job = result.jobs[0]
+    assert job["job_id"] == "intouchcx-dayforce-1"
+    assert job["job_url"] == "https://jobs.dayforcehcm.com/en-CA/intouchcx/CANDIDATEPORTAL/jobs/1"
+    assert job["title"] == "Full Stack Developer"
+    assert job["raw_jd_text"] == "We are seeking a Full Stack Developer."
+    assert job["location_city"] == "Hyderabad, Telangana, India"
+
+
+def test_intouchcx_half_a_list_is_never_called_the_whole_list(monkeypatch) -> None:
+    """A complete list closes what it does not show."""
+    postings = [_dayforce_posting(n) for n in range(1, 61)]
+
+    dropped = _scrape_dayforce(monkeypatch, _DayforcePortal(postings, fails_at=50))
+    short = _scrape_dayforce(monkeypatch, _DayforcePortal(postings, total=90))
+    dead = _scrape_dayforce(monkeypatch, _DayforcePortal(postings, fails_at=0))
+
+    assert (len(dropped.jobs), dropped.reason) == (50, ScrapeReason.PARTIAL)
+    assert (len(short.jobs), short.reason) == (60, ScrapeReason.PARTIAL)
+    assert (dead.jobs, dead.reason) == ([], ScrapeReason.API_BLOCKED)
 
 
 def test_google_careers_html_parser_maps_embedded_jobs() -> None:
@@ -1595,9 +1587,6 @@ def main() -> None:
     test_tata_elxsi_detail_extracts_jd_and_apply_url()
     test_vector_next_data_parser_maps_jobs_and_body_sections()
     test_deshaw_next_data_parser_maps_public_regular_jobs()
-    test_intouchcx_feed_filters_india_and_maps_ids()
-    test_intouchcx_legacy_detail_extracts_application_body()
-    test_intouchcx_dayforce_next_data_extracts_detail()
     test_google_careers_html_parser_maps_embedded_jobs()
     test_microsoft_pcsx_search_parser_maps_india_positions()
     test_microsoft_detail_parser_maps_full_jd()

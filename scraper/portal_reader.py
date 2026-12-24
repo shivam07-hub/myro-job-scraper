@@ -415,6 +415,7 @@ def _custom(rows) -> list[Portal]:
         "Publicis Sapient": "publicis_sapient",
         # careers.motherson.com: Next.js page data; drops postings whose apply host is gone.
         "Samvardhana Motherson": "motherson_careers",
+        "ServiceNow": "cognizant_xml",
         "Rippling": "rippling",
         "Snowflake": "ashby",
         "UiPath": "ashby",

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-"""Cognizant careers XML feed provider.
+"""Careers sites that publish every job as one XML feed, descriptions included.
 
-The India careers page exposes a public XML feed with full descriptions:
-https://careers.cognizant.com/india-en/jobs/xml/?rss=true
+`<careers site>/jobs/xml/?rss=true`, one `<job>` per posting:
+  Cognizant   https://careers.cognizant.com/india-en/jobs/xml/?rss=true
+  ServiceNow  https://careers.servicenow.com/jobs/xml/?rss=true
 """
 
 import logging
@@ -42,18 +43,18 @@ class CognizantXMLProvider:
             resp = requests.get(endpoint, headers=_HEADERS, timeout=REQUEST_TIMEOUT)
             resp.raise_for_status()
         except Exception as exc:
-            _log.error(f"    [ERROR] Cognizant XML fetch failed: {exc}")
+            _log.error(f"    [ERROR] Careers XML feed fetch failed ({portal.get('company', '')}): {exc}")
             return ProviderResult.error(ScrapeReason.API_BLOCKED, "cognizant_xml_fetch_failed")
 
         try:
             jobs = parse_cognizant_xml(resp.text, portal)
         except Exception as exc:
-            _log.error(f"    [ERROR] Cognizant XML parse failed: {exc}")
+            _log.error(f"    [ERROR] Careers XML feed parse failed ({portal.get('company', '')}): {exc}")
             return ProviderResult.error(ScrapeReason.PARSE_ERROR, "cognizant_xml_parse_failed")
 
         if max_jobs:
             jobs = jobs[:max_jobs]
-        _log.info(f"    {len(jobs)} India jobs via Cognizant XML")
+        _log.info(f"    {len(jobs)} India jobs via the careers XML feed ({portal.get('company', '')})")
         return ProviderResult.success(jobs)
 
 
