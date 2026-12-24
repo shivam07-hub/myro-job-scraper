@@ -72,6 +72,7 @@ from location_vocab import (  # noqa: E402
 )
 from postgrest_pages import read_all_rows  # noqa: E402
 from role_card import fold_into_role_cards  # noqa: E402
+from role_detail import stated_role_detail  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
 import scrape_outcomes  # noqa: E402
 from source_snapshot import finalize_source_snapshot, hold_known_descriptions, ingest_jobs, upsert_rows  # noqa: E402
@@ -1175,6 +1176,7 @@ def _upsert_jobs(
         # conflict; the database constraint permits NULL but rejects "".
         band = str(job.get("career_band") or "").strip()
         row["career_band"] = band if band in VALID_CAREER_BANDS else None
+        row["role_detail"] = stated_role_detail(job.get("job_description"))
 
         carries_enrichment = has_core_enrichment_payload(job)
         if source_only:
