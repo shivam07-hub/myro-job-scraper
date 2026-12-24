@@ -1,17 +1,30 @@
 from __future__ import annotations
 
+import html as _html
+import json
 import logging
-import re
 from urllib.parse import urljoin
 
 import requests
+from bs4 import BeautifulSoup
 
 from config import REQUEST_TIMEOUT
+from providers._description_reuse import DescriptionReuse, Posting, Read
 from providers.base import ProviderResult, ScrapeReason
 from schema import Portal
 from utils import is_india, job_hash, strip_html
 
 _log = logging.getLogger("mirror")
+
+DESCRIPTION_PARSER = "publicis_sapient/2"
+_DETAIL_JD_MIN_CHARS = 1200
+_MAX_REFUSED_READS = 5
+_DETAIL_SECTIONS = (
+    "jobDescriptionSection",
+    "qualificationDescriptionSection",
+    "additionalInformationSection",
+    "companyDetailsSection",
+)
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -22,11 +35,6 @@ _DETAIL_HEADERS = {
     **_HEADERS,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 }
-_DETAIL_BODY_RE = re.compile(
-    r'<div[^>]+class="[^"]*\bjob-details-content\b[^"]*"[^>]*>(?P<body>.*?)'
-    r'(?:<div[^>]+class="[^"]*\bjob-detail-share\b|<footer|</main>|$)',
-    re.IGNORECASE | re.DOTALL,
-)
 
 
 class PublicisSapientProvider:
@@ -109,7 +117,12 @@ def parse_publicis_search_payload(payload: dict, portal: Portal, max_jobs: int |
                 "business_unit": doc.get("teams") or doc.get("team") or doc.get("department"),
                 "raw_jd_text": raw_jd,
                 "location_city": location,
-                "date_posted": doc.get("postedDate") or doc.get("lastModified") or doc.get("date"),
+                "date_posted": (
+                    doc.get("releasedDate")
+                    or doc.get("postedDate")
+                    or doc.get("lastModified")
+                    or doc.get("date")
+                ),
                 "source_platform": "PublicisSapientAEM",
                 "industry": portal.get("industry", ""),
             }
@@ -120,19 +133,48 @@ def parse_publicis_search_payload(payload: dict, portal: Portal, max_jobs: int |
     return jobs
 
 
-def _fetch_detail_jd(url: str) -> str:
-    if not url or "careers.publicissapient.com" not in url:
+def parse_publicis_detail_html(detail_html: str) -> str:
+    """Extract the full multi-section JD from the AEM careerjobdetailstemplate props."""
+    if not detail_html:
         return ""
+    soup = BeautifulSoup(detail_html, "html.parser")
+    el = soup.select_one("#job-details-id, [data-cmp-is='careerjobdetailstemplate']")
+    raw_props = el.get("data-react-props") if el else None
+    if not raw_props:
+        return ""
+    try:
+        props = json.loads(_html.unescape(str(raw_props)))
+    except ValueError:
+        return ""
+    if not isinstance(props, dict):
+        return ""
+
+    parts: list[str] = []
+    for key in _DETAIL_SECTIONS:
+        section = props.get(key)
+        if not isinstance(section, dict):
+            continue
+        body = strip_html(str(section.get("body") or "")).strip()
+        if not body:
+            continue
+        heading = str(section.get("title") or "").strip()
+        if heading and not body.lower().startswith(heading.lower()):
+            parts.append(f"{heading}\n{body}")
+        else:
+            parts.append(body)
+    return "\n\n".join(parts)
+
+
+def _read_detail_jd(url: str) -> Read:
+    if not url or "careers.publicissapient.com" not in url:
+        return Read.text("")
     try:
         r = requests.get(url, headers=_DETAIL_HEADERS, timeout=REQUEST_TIMEOUT)
         if r.status_code != 200:
-            return ""
-        m = _DETAIL_BODY_RE.search(r.text)
-        if m:
-            return strip_html(m.group("body") or "")
-        return ""
-    except Exception:
-        return ""
+            return Read.failed(f"HTTP {r.status_code}")
+        return Read.text(parse_publicis_detail_html(r.text))
+    except requests.RequestException as exc:
+        return Read.failed(type(exc).__name__)
 
 
 def scrape_publicis_sapient(portal: Portal, max_jobs: int | None = None) -> list[dict] | None:
@@ -150,12 +192,27 @@ def scrape_publicis_sapient(portal: Portal, max_jobs: int | None = None) -> list
         return None
 
     jobs = parse_publicis_search_payload(payload, portal, max_jobs=max_jobs)
-    for job in jobs:
-        if len(job.get("raw_jd_text") or "") >= 1200:
-            continue
-        detail_jd = _fetch_detail_jd(job.get("job_url", ""))
-        if detail_jd:
-            job["raw_jd_text"] = detail_jd
+    company = portal.get("company") or "Publicis Sapient"
+    need_detail = [job for job in jobs if len(job.get("raw_jd_text") or "") < _DETAIL_JD_MIN_CHARS]
+    if need_detail:
+        reuse = DescriptionReuse.load(
+            company,
+            parser=DESCRIPTION_PARSER,
+            platform="PublicisSapientAEM",
+            lookback=3,
+            max_consecutive_failures=_MAX_REFUSED_READS,
+        )
+        postings = [
+            Posting(job["job_id"], job["title"], job["location_city"], ref=job)
+            for job in need_detail
+        ]
+        found = reuse.describe_all(postings, read=lambda p: _read_detail_jd(p.ref.get("job_url", "")))
+        for job, desc in zip(need_detail, found):
+            if desc.text:
+                job["raw_jd_text"] = desc.text
+            job["description_source"] = desc.source
+            job["description_parser"] = DESCRIPTION_PARSER
+        reuse.log_summary(company)
 
     _log.info(f"    {len(jobs)} India jobs fetched via Publicis Sapient AEM")
     return jobs

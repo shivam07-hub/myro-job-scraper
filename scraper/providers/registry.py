@@ -76,6 +76,8 @@ from providers.bnp_paribas import BnpParibasProvider
 from providers.workable import WorkableProvider
 from providers.yubi_careers import YubiCareersProvider
 from providers.reliance_careers import RelianceCareersProvider
+from providers.accenture_elastic import AccentureElasticProvider
+from providers.thoughtworks import ThoughtworksProvider
 
 _FIRECRAWL_PROVIDER = FirecrawlJSProvider()
 _GENERIC_PROVIDER = GenericJSONProvider()
@@ -150,6 +152,8 @@ _ATS_PROVIDERS: dict[str, Provider] = {
     "workable": WorkableProvider(),
     "yubi_careers": YubiCareersProvider(),
     "reliance_careers": RelianceCareersProvider(),
+    "accenture_elastic": AccentureElasticProvider(),
+    "thoughtworks": ThoughtworksProvider(),
 }
 
 

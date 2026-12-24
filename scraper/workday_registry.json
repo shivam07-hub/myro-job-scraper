@@ -183,10 +183,6 @@
     "india_facet_param": "Country",
     "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
   },
-  "Accenture": {
-    "india_facet_param": "locationCountry",
-    "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
-  },
   "Chanel": {
     "india_facet_param": "locationCountry",
     "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
@@ -298,5 +294,8 @@
   "Plante Moran": {
     "india_facet_param": "locationCountry",
     "india_uuid": "c4f78be1a8f14da0ab49ce1162348a5e"
+  },
+  "Kearney": {
+    "search_text": "India"
   }
 }

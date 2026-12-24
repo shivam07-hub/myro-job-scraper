@@ -91,3 +91,37 @@ def test_short_listing_uses_public_detail_and_preserves_careers_path(monkeypatch
     assert jobs[0]["job_url"] == "https://career.crisil.com/crisil/job/executive-mumbai?id=956078"
     assert calls[1][0] == "https://public.zwayam.com/jobs-service/v1/jobs/careersite"
     assert calls[1][1]["companyId"] == "15438"
+
+
+def test_detail_fetch_prefers_per_job_company_id_over_board_id(monkeypatch):
+    # Persistent's search board uses companyId=14977 (MTQ5Nzc=) while each job
+    # carries companyId=16344; public.zwayam.com/jobs-service returns 404 unless
+    # passed the job's own companyId.
+    calls = []
+
+    def fake_post(url, headers=None, files=None, json=None, timeout=None):
+        calls.append((url, json))
+        if json is not None:
+            return _Resp({"longDescription": "<p>Full Persistent role description.</p>"})
+        return _Resp({"data": {"data": [{"_source": {
+            "jobTitle": "Senior AI/ML Architect",
+            "location": "Pune, Maharashtra, India",
+            "id": 1202028,
+            "companyId": 16344,
+            "jobUrl": "programmer-dev-india-bengaluru-2026102712041985",
+            "mediumDescription": "<p>Short teaser.</p>",
+        }}], "totalCount": 1, "hasMoreData": False}})
+
+    monkeypatch.setattr(z.requests, "post", fake_post)
+    jobs = z._scrape_zwayam({
+        "company": "Persistent Systems",
+        "careers_url": "https://careers.persistent.com",
+        "zwayam_company_id": "MTQ5Nzc=",
+        "zwayam_api_url": "https://public.zwayam.com/jobs/search",
+    })
+
+    assert len(jobs) == 1
+    assert jobs[0]["raw_jd_text"] == "Full Persistent role description."
+    assert calls[1][0] == "https://public.zwayam.com/jobs-service/v1/jobs/careersite"
+    assert calls[1][1]["companyId"] == "16344"
+
