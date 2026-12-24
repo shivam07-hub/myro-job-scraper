@@ -13,7 +13,6 @@ from question_bank.config import QuestionBankConfig
 from question_bank.llm import LocalQuestionLLM
 from question_bank.pipeline import QuestionPipeline
 from question_bank.sources import (
-    PILOT_SKILLS,
     SourceManifest,
     iter_jsonl_candidates,
     load_manifest,
@@ -32,13 +31,13 @@ _DEFAULT_LOG_DIR = _ROOT / "logs" / "question_bank"
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Normalize, verify, and publish local-LM skill questions."
+        description="Normalize, verify, and publish local-LM skill questions (L1-L5)."
     )
     parser.add_argument(
         "--manifest",
         type=Path,
         default=_DEFAULT_MANIFEST,
-        help="Pilot source manifest JSON.",
+        help="Skill source manifest JSON (defaults to pilot_sources.json; accepts any public.skills taxonomy keys).",
     )
     parser.add_argument(
         "--input",
@@ -50,8 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--skill",
         action="append",
-        choices=PILOT_SKILLS,
-        help="Limit the run to one or more approved pilot skills.",
+        help="Limit the run to one or more skill_key values declared in the manifest.",
     )
     parser.add_argument("--limit", type=int, default=0, help="Global candidate cap; 0 is unlimited.")
     parser.add_argument("--run-id", help="Create or continue this run ID.")

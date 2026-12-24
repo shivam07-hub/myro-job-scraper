@@ -64,3 +64,41 @@ def test_jsonl_ingestion_rejects_unknown_skill(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="skill_key"):
         list(iter_jsonl_candidates(source, allowed_skills=set(PILOT_SKILLS)))
 
+
+def test_custom_manifest_accepts_arbitrary_saved_skills(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "saved_skills.json"
+    manifest_path.write_text(
+        json.dumps({
+            "version": 1,
+            "skills": [
+                {"skill_key": "Python", "target_per_level": 10},
+                {"skill_key": "Kubernetes", "target_per_level": 12},
+            ],
+            "input_files": [],
+        }),
+        encoding="utf-8",
+    )
+
+    manifest = load_manifest(manifest_path)
+
+    assert tuple(s.skill_key for s in manifest.skills) == ("Python", "Kubernetes")
+    assert tuple(s.target_per_level for s in manifest.skills) == (10, 12)
+
+
+def test_custom_manifest_rejects_empty_or_duplicate_skills(tmp_path: Path) -> None:
+    empty_path = tmp_path / "empty.json"
+    empty_path.write_text(json.dumps({"version": 1, "skills": []}), encoding="utf-8")
+    with pytest.raises(ValueError, match="skill_key"):
+        load_manifest(empty_path)
+
+    dup_path = tmp_path / "dup.json"
+    dup_path.write_text(
+        json.dumps({
+            "version": 1,
+            "skills": [{"skill_key": "SQL"}, {"skill_key": "SQL"}],
+        }),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="unique"):
+        load_manifest(dup_path)
+

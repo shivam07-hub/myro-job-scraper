@@ -1,6 +1,11 @@
 # Candidate ATS board tokens for harvest_boards.py
-# Collected FREE via site: searches (site:boards.greenhouse.io / jobs.lever.co / etc.) 2026-06-13.
+# Collected FREE via site: searches (site:boards.greenhouse.io / jobs.lever.co / etc.).
 # Format: `ats:token` (precise) or bare `token` (probe all 4). Harvester dedups vs KNOWN_PORTALS.
+# Excluded multi-client agencies / spam boards (never promote):
+#   weekdayworks, weloglobal, tminetwork2, infowaygroup, ph7, vvents,
+#   custom-soft, micropyramidinformaticspvtltd, squircleitconsultingservicespvtltd,
+#   capitalaimfinancialadvisorypvtltd, TaurusHardSoftSolutionsPvtLtd,
+#   AarnaHRSolutionsPvtLtd, BlueberryLabsPrivateLimited.
 
 # ── greenhouse ──
 greenhouse:truecaller
@@ -10,47 +15,6 @@ greenhouse:interfaceai
 greenhouse:razorpaysoftwareprivatelimited
 greenhouse:currenciesdirect
 greenhouse:6sense
-
-# ── lever ──
-lever:brillio-2
-lever:resilinc
-lever:binance
-lever:weekdayworks
-lever:weloglobal
-lever:thinkahead
-lever:beghouconsulting
-lever:smart-working-solutions
-
-# ── ashby ──
-ashby:netgear
-ashby:pebl
-ashby:sentilink
-ashby:zzazz
-
-# ── smartrecruiters ──
-smartrecruiters:TechnicolorCreativeStudios1
-smartrecruiters:firstabudhabibank
-smartrecruiters:InfowayGroup
-smartrecruiters:MicroPyramidInformaticsPvtLtd
-smartrecruiters:SQUIRCLEITCONSULTINGSERVICESPVTLTD
-smartrecruiters:CapitalAimFinancialAdvisoryPvtLtd
-smartrecruiters:tminetwork2
-smartrecruiters:PublicisGroupe
-smartrecruiters:LinkedIn3
-
-# ── uncertain ATS (probe all) ──
-coupa
-
-# ═══════════════════════════════════════════════════════════════════
-# FRESH SEED 2026-07-26 — P2/2a token refill.
-# Collected FREE via site: searches (ATS × sector × city), deduped vs
-# KNOWN_PORTALS.md by name (dropped: Databricks/Glean/AlphaSense/Groww/
-# InMobi/Rubrik/Druva/Paytm/JumpCloud/Zimperium/Hevo/FamPay/Flagright/
-# Cartesia/Notion/Freshworks/Syngenta — already tracked; Jobgether/
-# Welocalize/Weloglobal — aggregator/localization, excluded upstream).
-# Harvester India-filters + quality-gates + dedups again on run.
-
-# ── greenhouse (fresh) ──
 greenhouse:earnin
 greenhouse:instawork
 greenhouse:degreed
@@ -60,14 +24,28 @@ greenhouse:pay2dc
 greenhouse:codeandtheory
 greenhouse:emergentlabsinc
 greenhouse:alphasenseindia
+greenhouse:sigmoid
+greenhouse:ensono
+greenhouse:bugcrowd
+greenhouse:digicert
+greenhouse:neo4j
 
-# ── lever (fresh) ──
+# ── lever ──
+lever:brillio-2
+lever:resilinc
+lever:binance
+lever:thinkahead
+lever:beghouconsulting
 lever:gohighlevel
 lever:Sprinto
 lever:nium
 lever:ion
 
-# ── ashby (fresh) ──
+# ── ashby ──
+ashby:netgear
+ashby:pebl
+ashby:sentilink
+ashby:zzazz
 ashby:Aspora
 ashby:ema
 ashby:articul8
@@ -77,10 +55,30 @@ ashby:hackerone
 ashby:blitzy
 ashby:certifyos
 ashby:SiteMinder
+ashby:aiprise
+ashby:wisdom-ai
+ashby:build-ai
+ashby:coderabbit
+ashby:kong
+ashby:headout
+ashby:bureau
+ashby:kandou-ai
+ashby:airbound
+ashby:axelera
+ashby:supa
+ashby:overview
 
-# ── smartrecruiters (fresh) ──
+# ── smartrecruiters ──
+smartrecruiters:TechnicolorCreativeStudios1
+smartrecruiters:firstabudhabibank
+smartrecruiters:PublicisGroupe
+smartrecruiters:LinkedIn3
 smartrecruiters:Entain
-smartrecruiters:ph7
-smartrecruiters:VVents
 smartrecruiters:ApplusIDIADA1
-smartrecruiters:Custom-Soft
+smartrecruiters:t-systemsictindiapvtltd1
+smartrecruiters:WNSGlobalServices144
+smartrecruiters:Blend360
+smartrecruiters:MirafraTechnology
+
+# ── uncertain ATS (probe all) ──
+coupa

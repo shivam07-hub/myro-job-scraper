@@ -24,7 +24,7 @@ JS-opaque portals, not the default — it keeps cost and fragility down.
 ## 2. Architecture
 
 ```
-KNOWN_PORTALS.md            portal config (URL, ATS type, company)  ── 355 portals, 74 ATS types
+KNOWN_PORTALS.md            portal config (URL, ATS type, company)  ── 395 portals, 74 ATS types
         │
         ▼
 main.py + providers/        one module per ATS → direct API → jobs.json   ── 70 registered providers
@@ -61,7 +61,7 @@ taxonomy drift.
 |---|---|
 | Active jobs in Supabase | 69,189 (snapshot 2026-12-23) |
 | Skill taxonomy | 35,108 Lightcast L3 skills |
-| Portals configured | 355 across 74 active ATS types |
+| Portals configured | 395 across 74 active ATS types |
 | Enrichment backlog | about 1,000 jobs |
 | Last full publish | 2026-12-21: 235 companies, 51,185 openings seen |
 

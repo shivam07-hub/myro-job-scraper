@@ -4,7 +4,7 @@ The job-discovery pipeline behind [Myro](https://himyro.com). It scrapes 300+ co
 career portals worldwide, pulls **full job descriptions**, normalizes them into one
 canonical schema, and publishes them to Supabase where the Myro product reads them.
 
-**Current scale (2026-12-24):** ~69k active jobs, 355 active portals across 74 ATS types. The maintainer starts each poll by hand
+**Current scale (2026-12-24):** ~69k active jobs, 395 active portals across 74 ATS types. The maintainer starts each poll by hand
 (`python scraper/daily_poll.py`); the laptop drains enrichment and embeddings hourly.
 
 ---
@@ -100,7 +100,7 @@ Start read-only. Nothing here writes to Supabase.
 ```bash
 cd scraper
 
-# 1. Does every portal in KNOWN_PORTALS.md still parse? (355 active rows, no network)
+# 1. Does every portal in KNOWN_PORTALS.md still parse? (395 active rows, no network)
 python main.py --dry-run
 
 # 2. What routes do we have, and what state are they in? (no Docker, no Firecrawl)

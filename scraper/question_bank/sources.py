@@ -45,8 +45,11 @@ def load_manifest(path: Path) -> SourceManifest:
         )
         for item in data.get("skills", [])
     )
-    if tuple(skill.skill_key for skill in skills) != PILOT_SKILLS:
-        raise ValueError("manifest skills must match the four approved pilot skills")
+    if not skills or any(not skill.skill_key for skill in skills):
+        raise ValueError("manifest must declare at least one non-empty skill_key")
+    keys = [skill.skill_key for skill in skills]
+    if len(set(keys)) != len(keys):
+        raise ValueError("manifest skill_key values must be unique")
     if any(skill.target_per_level < 1 for skill in skills):
         raise ValueError("target_per_level must be positive")
     input_files = tuple(str(value) for value in data.get("input_files", []))
