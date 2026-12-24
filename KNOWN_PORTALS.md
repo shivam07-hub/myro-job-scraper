@@ -339,17 +339,6 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 ---
 
-## MYNEXTHIRE COMPANIES
-*API: `POST https://{tenant}.mynexthire.com/employer/careers/reqlist/get`*
-*Body: `{"source":"careers","code":"","filterByBuId":-1,"filterByCustomField":{"career_page_category":"{cat}"}}`*
-*Iterates all categories: Technology, Business, Operations, etc. No auth required.*
-
-| Company | Careers URL | Tenant Domain | India Jobs | Status |
-|---------|-------------|--------------|-----------|--------|
-| Swiggy | https://careers.swiggy.com | swiggy.mynexthire.com | 0 | ↪️ moved 2026-12-01 — MyNextHire answers 402 "account subscription for client SWIGGY has expired"; careers.swiggy.in links to SmartRecruiters; use the active SmartRecruiters row |
-
----
-
 ## SPIRE2GROW COMPANIES
 *API: `GET https://io.spire2grow.com/ies/v1/p/requisition/_search?page=N&size=100`*
 *Required headers: `Workspaceid`, `Workflowid`, `Origin`*

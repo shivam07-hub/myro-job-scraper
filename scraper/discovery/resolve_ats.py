@@ -29,7 +29,6 @@ import argparse
 import csv
 import json
 import re
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path

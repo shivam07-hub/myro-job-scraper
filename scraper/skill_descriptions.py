@@ -4,7 +4,7 @@ Skill definition enricher — recurring, self-healing.
 
 Fills public.skills.description from the Lightcast Open Skills public skill page.
 
-Why this lives in firecrawl_Supabase (the scraper repo), not True_Yodha:
+Why this lives in myro-job-scraper (the scraper repo), not True_Yodha:
   It is a scraper. It reads the same Supabase the pipeline writes, fetches the
   canonical skill definition from Lightcast, and writes it back. True_Yodha only
   CONSUMES skills.description (skill cards + the Upskilling/Practice quiz anchor).

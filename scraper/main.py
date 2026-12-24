@@ -57,8 +57,8 @@ from source_matching_facts import _normalize_source_facts
 
 _VALIDATE_OUTPUT_BASE = str(Path(OUTPUT_BASE).parent / "validation_outputs")
 _VALIDATE_MAX_JOBS    = 5
-# 0 = unlimited. A volume gate makes presence-based delisting dishonest: the
-# truncated tail looks missing on the next complete census. Quality filters
+# 0 = unlimited. A volume gate makes presence-based feed close dishonest: the
+# truncated tail looks missing on the next complete listing. Quality filters
 # (identity, thin JD) still drop junk; they are not a count cap.
 _DEFAULT_COMPANY_CAP = 0
 

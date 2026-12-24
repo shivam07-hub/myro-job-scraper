@@ -1,12 +1,12 @@
 """
-Canonical schema definition for the Dump 4+ job pipeline.
+Canonical schema definition for the job source-snapshot pipeline.
 
 Single source of truth for:
-  - Portal          — TypedDict for portal config dicts (ATS routing + metadata)
-  - CANONICAL_FIELDS — ordered field list (matches Supabase `jobs` table columns)
-  - RAW_FIELD_MAP    — scraper raw name → canonical name (for writer.to_canonical)
-  - SKILL_FIELDS     — fields filled by LLM enrichment (enricher.py)
-  - LEGACY_FIELD_ALIASES — older field names from pre-Dump4 dumps
+  - Portal               — TypedDict for portal config dicts (ATS routing + metadata)
+  - CANONICAL_FIELDS     — ordered field list (matches Supabase `jobs` table columns)
+  - RAW_FIELD_MAP        — provider raw name → canonical name (for writer.to_canonical)
+  - SKILL_FIELDS         — model-owned enrichment fields (enricher.py)
+  - LEGACY_FIELD_ALIASES — older field names accepted when reading legacy files
 
 Do not add fields here without also updating the Supabase DDL and CLAUDE.md.
 """
@@ -85,14 +85,15 @@ class Portal(TypedDict, total=False):
     phenom_exclude_fields: dict[str, list[str]]
 
 # Ordered canonical field list — the schema of the written jobs.json.
-# Mirrors the Supabase `jobs` table columns EXCEPT JSON-only enrichment fields:
-# `skills` (consumed for job_skills) and `candidate_profile*` (consumed for
-# job_candidate_profiles). Lifecycle columns (first_seen, last_seen, is_active,
-# change_fingerprint) are Supabase-managed and not included here.
+# Mirrors the Supabase `jobs` table columns EXCEPT JSON-only fields:
+# `skills` (written to JSON for diagnostics only; True_Yodha Stage A/B owns
+# `job_skills`) and `candidate_profile*` (for `job_candidate_profiles`).
+# Lifecycle columns (`first_seen`, `last_seen`, `is_active`,
+# `change_fingerprint`) are owned by True_Yodha / Supabase, not written here.
 CANONICAL_FIELDS: list[str] = [
     "job_id",
     "job_title",
-    "job_description",         # full raw JD (kept for Tailor CV / detail view)
+    "job_description",         # full job description (kept for Tailor CV / detail view)
     "job_summary",             # extractive at scrape; LLM upgrade later (card body)
     "industry",
     "industry_group",

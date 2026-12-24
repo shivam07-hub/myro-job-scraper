@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from typing import Iterable
 
 from question_bank.dedupe import dedupe_hash, raw_hash, similarity
-from question_bank.models import NormalizedQuestion, SkillRef, validate_normalized_question
+from question_bank.models import SkillRef, validate_normalized_question
 from question_bank.sources import SourceCandidate
 from question_bank.state import RunState
 

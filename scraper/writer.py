@@ -1,13 +1,6 @@
 """
-Normalize raw scraper dicts to the 10-field canonical schema and
-persist to All_CSV_Outputs/{Company}/Outputs/YYYY_MM_DD/jobs.json.
-
-Schema (v2, Dump 4+):
-  job_id, job_title, job_description,
-  industry, role_domain,          ← static from portal / LLM-derived
-  company_name, apply_url,
-  main_skills, side_skills,       ← LLM-derived
-  batch_date                      ← auto-stamped integer YYYYMMDD
+Normalize raw provider dicts to `schema.CANONICAL_FIELDS` and write each
+company's source snapshot to `All_CSV_Outputs/{Company}/Outputs/YYYY_MM_DD/jobs.json`.
 
 Completion contract:
   jobs.complete is written ONLY after jobs.json succeeds.
@@ -27,9 +20,6 @@ from job_summary import extractive_job_summary
 from role_card import role_card_key
 from location_vocab import is_country_name, is_india_state
 from schema import CANONICAL_FIELDS, MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE
-
-# SCHEMA kept as alias for backward-compat imports (e.g. test_pipeline.py: from writer import SCHEMA)
-SCHEMA = CANONICAL_FIELDS
 
 COMPLETE_MARKER_NAME = "jobs.complete"
 #: Every id seen on a list too long to read whole (ProviderResult.also_listed).

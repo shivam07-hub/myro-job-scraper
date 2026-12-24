@@ -23,7 +23,7 @@ Secondary use cases that should naturally follow:
 
 ## Operating Constraints
 
-- All work stays under `/Users/incognito/firecrawl_Supabase/`.
+- All work stays under `myro-job-scraper/`.
 - No closed or proprietary cloud model APIs are allowed.
 - Enrichment uses local LM Studio/Ollama or an approved remote
   OpenAI-compatible endpoint serving an open-weight model.

@@ -10,7 +10,6 @@ The page is HTML, but it embeds full job records in AF_initDataCallback blocks.
 Pagination uses `page=N` and returns 20 jobs/page until empty.
 """
 
-import html as html_lib
 import json
 import logging
 import re
