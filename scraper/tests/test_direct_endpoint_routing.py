@@ -43,6 +43,7 @@ def test_direct_endpoint_routes() -> None:
         "Philip Morris International": "phenom_ssr",
         "Publicis Sapient": "publicis_sapient",
         "Samvardhana Motherson": "motherson_careers",
+        "ServiceNow": "cognizant_xml",
         "InMobi": "greenhouse",
         "CRISIL": "zwayam",
         "NVIDIA": "pcsx",
