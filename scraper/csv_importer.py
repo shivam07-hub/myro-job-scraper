@@ -71,7 +71,6 @@ from location_vocab import (  # noqa: E402
     states_in,
 )
 from postgrest_pages import read_all_rows  # noqa: E402
-from role_card import fold_into_role_cards  # noqa: E402
 from role_detail import stated_role_detail  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
 import scrape_outcomes  # noqa: E402
@@ -1211,8 +1210,6 @@ def _upsert_jobs(
         row["locations"] = list(normalized_location.locations)
         row["location_states"] = list(normalized_location.location_states)
         row["apply_url"]      = _valid_apply_url(job.get("apply_url"))
-        if job.get("open_postings") is not None:
-            row["open_postings"] = int(job["open_postings"])  # role cards only
         if supports_forward_enrichment:
             row["source_content_hash"] = source_content_hash(job)
             if not source_only and carries_enrichment:
@@ -1436,29 +1433,6 @@ def _company_and_provider(json_path: Path) -> tuple[str, str]:
     return str(first.get("company_name") or folder), str(first.get("source_platform") or "unknown")
 
 
-def _role_card_schema_ready(sb: Client) -> bool:
-    """jobs.open_postings and public.job_postings both exist (sql/create_job_postings.sql)."""
-    try:
-        sb.table("jobs").select("open_postings").limit(1).execute()
-        sb.table("job_postings").select("posting_id").limit(1).execute()
-    except Exception as e:
-        log.warning("Role card schema probe failed: %s", e)
-        return False
-    return True
-
-
-def _fold_role_cards(company: str, jobs: list[dict]) -> list[dict]:
-    """One row per role card, its postings placed for public.job_postings."""
-    cards = fold_into_role_cards(jobs)
-    for card in cards:
-        for posting in card["_postings"]:
-            place = _normalize_location(posting.get("location_raw"))
-            posting["location_city"] = place.location_city
-            posting["location_country"] = place.location_country
-    log.info("  %s: %d postings folded into %d role cards", company, len(jobs), len(cards))
-    return cards
-
-
 def _job_ids_of_company(sb: Client, company: str) -> set[str]:
     rows = read_all_rows(
         lambda: sb.table("jobs").select("job_id").eq("company_name", company),
@@ -1530,9 +1504,6 @@ def import_file(
     if outside_india:
         jobs = [job for job in jobs if not _outside_india(job)]
         log.info("  %s: %d postings outside India dropped", company, outside_india)
-    role_cards = None
-    if jobs and company in config.ROLE_CARD_COMPANIES:
-        jobs = role_cards = _fold_role_cards(company, jobs)
     unclassified = sum(
         1
         for job in jobs
@@ -1619,7 +1590,6 @@ def import_file(
             for source_id, job in zip(source_job_ids, jobs)
             if job.get("job_id")
         },
-        "role_cards": role_cards,
         "jobs": jobs_written,
         "withheld": withheld,
         "outside_india": outside_india,
@@ -1925,15 +1895,6 @@ def main() -> None:
             )
             raise SystemExit(2)
 
-    if config.ROLE_CARD_COMPANIES:
-        log.info("Role cards on for: %s", ", ".join(sorted(config.ROLE_CARD_COMPANIES)))
-        if not args.dry_run and not _role_card_schema_ready(sb):
-            log.error(
-                "Stopping before writes: ROLE_CARD_COMPANIES is set, but jobs.open_postings "
-                "or public.job_postings is missing. Apply scraper/sql/create_job_postings.sql first."
-            )
-            raise SystemExit(2)
-
     _missing_card_cols = _jobs_missing_card_columns()
     if not _missing_card_cols:
         log.info("jobs card columns (job_summary + chips) contract OK")
@@ -1993,7 +1954,6 @@ def main() -> None:
     drift_counter: Counter = Counter()
     unknown_location_counter: Counter[str] = Counter()
     imported_company_job_ids: dict[str, dict[str, str]] = {}
-    imported_role_cards: dict[str, list[dict]] = {}
     total_jobs = total_withheld = total_unclassified = total_duplicates = 0
     total_outside_india = 0
     total_drift = total_unknown_location_rows = 0
@@ -2048,8 +2008,6 @@ def main() -> None:
         if result.get("company") and result.get("jobs"):
             company = result["company"]
             imported_company_job_ids.setdefault(company, {}).update(result.get("job_ids", {}))
-            if result.get("role_cards") is not None:
-                imported_role_cards.setdefault(company, []).extend(result["role_cards"])
 
     elapsed = time.time() - t0
     unknown_rate = (total_unknown_location_rows / total_jobs) if total_jobs else 0.0
@@ -2089,7 +2047,6 @@ def main() -> None:
         # empty company-skill facts here would falsely mark real demand dormant.
         write_skill_facts=not args.source_only,
         eligible_job_ids=imported_company_job_ids,
-        role_cards=imported_role_cards,
     )
     unpublished = 0 if args.dry_run else _record_unpublished_companies(
         sb,

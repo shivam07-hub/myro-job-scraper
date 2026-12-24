@@ -13,8 +13,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 import config
 import firecrawl_client as fc
-from config import REQUEST_TIMEOUT, WORKDAY_PAGE_SIZE, WORKDAY_MAX_JOBS, WORKDAY_JD_FETCH_LIMIT, WORKDAY_SLICE_MAX_PAGES
-from providers import _workday_slices
+from config import REQUEST_TIMEOUT, WORKDAY_PAGE_SIZE, WORKDAY_MAX_JOBS, WORKDAY_JD_FETCH_LIMIT
 from providers._description_reuse import CACHED, FETCHED, DescriptionReuse, Posting, Read
 from providers.base import FALLBACK_FIRECRAWL_EXTRACT, PartialSnapshot, ProviderResult, ScrapeReason, is_transport_failure
 from location_vocab import is_country_name, location_fields
@@ -146,9 +145,8 @@ class WorkdayProvider:
                 portal=fallback_portal,
             )
 
-        also_listed: set[str] = set()
         jobs, reason = scrape_workday(portal, max_jobs=max_jobs, validate_mode=validate_mode,
-                                      on_page_complete=on_page_complete, also_listed=also_listed)
+                                      on_page_complete=on_page_complete)
 
         # Global mode returned 0 or blocked → retry with India UUID before giving up
         if not portal.get('india_only', True):
@@ -186,43 +184,7 @@ class WorkdayProvider:
                 )
             # CONFIG_ERROR: no India UUID found — skip, no Firecrawl fallback
             return ProviderResult.error(reason)
-        return ProviderResult(jobs=jobs, reason=reason, also_listed=frozenset(also_listed))
-
-
-def _listed_past_the_ceiling(company: str, endpoint: str, headers: dict, facets: dict) -> set[str]:
-    """Which jobs the board still lists beyond the 2,000 it shows in one list."""
-    if WORKDAY_SLICE_MAX_PAGES <= 0:
-        return set()
-
-    def ask(applied: dict, offset: int) -> dict:
-        payload = {"appliedFacets": applied, "limit": WORKDAY_PAGE_SIZE, "offset": offset, "searchText": ""}
-        for wait in _RATE_LIMIT_WAITS:
-            try:
-                return ask_once(payload)
-            except (requests.RequestException, ValueError):
-                time.sleep(wait)
-        return ask_once(payload)
-
-    def ask_once(payload: dict) -> dict:
-        response = requests.post(endpoint, json=payload, headers=headers, timeout=REQUEST_TIMEOUT)
-        response.raise_for_status()
-        return response.json()
-
-    def read_id(posting: dict) -> str | None:
-        path = posting.get('externalPath') or ''
-        if not path or not str(posting.get('title') or '').strip():
-            return None
-        return posting.get('jobReqId') or workday_req_id(posting, path)
-
-    _log.info(f"    [WORKDAY] {company}: reading the rest of the list in parts")
-    read = _workday_slices.read_in_slices(
-        ask, facets, read_id=read_id, page_size=WORKDAY_PAGE_SIZE, max_pages=WORKDAY_SLICE_MAX_PAGES,
-    )
-    _log.info(
-        f"    [WORKDAY] {company}: {len(read.ids)} of {read.size} listed jobs seen in {read.pages} pages"
-        + (f"; stopped early, {read.stopped}" if read.stopped else "")
-    )
-    return read.ids
+        return ProviderResult(jobs=jobs, reason=reason)
 
 
 def scrape_workday(
@@ -230,7 +192,6 @@ def scrape_workday(
     max_jobs: int | None = None,
     validate_mode: bool = False,
     on_page_complete=None,  # Callable[[list[dict], int], None] | None
-    also_listed: set[str] | None = None,  # filled with every id on a list past the ceiling
 ) -> tuple[list[dict] | None, ScrapeReason]:
     """
     Returns (jobs, reason):
@@ -382,11 +343,6 @@ def scrape_workday(
     if truncated:
         for job in jobs:
             job['listing_truncated'] = True
-        past_ceiling = offset >= _workday_slices.CEILING
-        if also_listed is not None and past_ceiling and not (validate_mode or use_search_text):
-            # Every job read above too: a cap below may drop some, and they are listed.
-            also_listed |= {job['job_id'] for job in jobs}
-            also_listed |= _listed_past_the_ceiling(company, endpoint, headers, facets)
 
     # ── Cap + JD fetch (Phase B) ──────────────────────────────────────────────
     # The loop above listed metadata only. Choose the roles to keep, then fetch JDs

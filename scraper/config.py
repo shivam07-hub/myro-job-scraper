@@ -232,13 +232,6 @@ OUTPUT_BASE = os.getenv(
 )
 
 # ── Scraper tuning ────────────────────────────────────────────────────────────
-# Companies published as role cards: one `jobs` row per role, every posting in
-# public.job_postings (role_card.py, sql/create_job_postings.sql). Comma-separated
-# company names exactly as in KNOWN_PORTALS.md. Empty = every company publishes
-# one row per posting, as before.
-ROLE_CARD_COMPANIES    = frozenset(
-    name.strip() for name in os.getenv("ROLE_CARD_COMPANIES", "").split(",") if name.strip()
-)
 # Companies whose new jobs wait: a run updates the jobs Myro has and adds none.
 # Accenture's careers site lists 15,674 jobs Myro does not have (2026-12-24). They
 # come in once Myro shows one card per role (True_Yodha spec #82, step R4), which
@@ -257,10 +250,6 @@ REQUEST_TIMEOUT        = int(os.getenv("REQUEST_TIMEOUT",        "30"))
 # integrators (Accenture ~3k India) are fully LISTED (metadata only — cheap) before the
 # quality-aware cap ranks and selects. Small tenants break naturally well below this.
 WORKDAY_MAX_JOBS       = int(os.getenv("WORKDAY_MAX_JOBS",       "100000"))
-# A list past Workday's 2,000 ceiling is read in parts, to see which jobs are still
-# listed (providers/_workday_slices.py). Accenture takes about 2,300 pages, an
-# hour. 0 turns it off.
-WORKDAY_SLICE_MAX_PAGES = int(os.getenv("WORKDAY_SLICE_MAX_PAGES", "4000"))
 # Default JD-fetch cap for the standard path; the quality-cap path passes an explicit
 # limit == the company cap so JDs are fetched for exactly the selected set.
 WORKDAY_JD_FETCH_LIMIT = int(os.getenv("WORKDAY_JD_FETCH_LIMIT", "500"))

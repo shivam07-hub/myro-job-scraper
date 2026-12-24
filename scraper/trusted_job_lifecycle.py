@@ -14,9 +14,7 @@ from company_skill_rollup import (
     write_company_skill_facts,
 )
 import listing_evidence
-from job_postings import sync_company_postings
 from postgrest_pages import read_all_rows
-from writer import ALSO_LISTED_NAME
 
 
 # Below half the last complete count, assume the scrape broke and demote
@@ -77,7 +75,6 @@ def sync_import_run(
     dry_run: bool,
     write_skill_facts: bool = True,
     eligible_job_ids: dict[str, dict[str, str]] | None = None,
-    role_cards: dict[str, list[dict[str, Any]]] | None = None,
 ) -> dict[str, int]:
     grouped = _load_company_jobs(
         json_files,
@@ -85,11 +82,6 @@ def sync_import_run(
         eligible_job_ids=eligible_job_ids,
     )
     read_times = _listed_at_by_company(json_files, eligible_companies)
-    also_listed = _also_listed_by_company(json_files, eligible_companies)
-    # A role-card company published cards, not the postings in its jobs.json.
-    for company, cards in (role_cards or {}).items():
-        if company in eligible_companies:
-            grouped[company] = cards
     summary = {"complete": 0, "partial": 0, "failed": 0}
     for company, jobs in sorted(grouped.items()):
         result = sync_company_run(
@@ -102,7 +94,6 @@ def sync_import_run(
             dry_run=dry_run,
             write_skill_facts=write_skill_facts,
             read_at=read_times.get(company),
-            also_listed=also_listed.get(company, frozenset()),
         )
         summary[result.status] += 1
     return summary
@@ -119,10 +110,9 @@ def sync_company_run(
     dry_run: bool,
     write_skill_facts: bool = True,
     read_at: datetime | None = None,
-    also_listed: frozenset[str] = frozenset(),
 ) -> SourceRunAssessment:
     current_ids = {str(job.get("job_id")) for job in jobs if job.get("job_id")}
-    observed = observed_postings(jobs)
+    observed = len(current_ids)
     if dry_run:
         return assess_source_run(current_count=observed, prior_good_count=None)
 
@@ -173,15 +163,8 @@ def sync_company_run(
             sb, facts, source_run_id=source_run_id, batch_size=_BATCH_SIZE
         )
     observed_at = read_at or now
-    # Seen on the list, past what the run read. That confirms a job Myro shows or
-    # has hidden. It does not add a job, or bring back a closed one.
-    confirmed = {
-        str(row["job_id"]) for row in existing
-        if row.get("job_id") in also_listed and row.get("listing_confidence") in ("active", "uncertain")
-    }
-    listed_ids = current_ids | confirmed
     listing_evidence.send(
-        sb, "listed", listed_ids, observed_at=observed_at, source_run_id=source_run_id
+        sb, "listed", current_ids, observed_at=observed_at, source_run_id=source_run_id
     )
     if assessment.status == "complete":
         listing_evidence.send(
@@ -189,40 +172,17 @@ def sync_company_run(
             "missing",
             (
                 row["job_id"] for row in existing
-                if row.get("job_id") not in listed_ids
+                if row.get("job_id") not in current_ids
                 and not (row.get("listing_confidence") == "closed" and row.get("is_active") is False)
             ),
             observed_at=observed_at,
             source_run_id=source_run_id,
         )
-    cards = [job for job in jobs if "_postings" in job]
-    if cards:
-        sync_company_postings(
-            sb,
-            company=company,
-            cards=cards,
-            source_run_id=source_run_id,
-            complete=assessment.status == "complete",
-            now=now,
-        )
     log.info(
-        "Lifecycle %s: %s (%s current, %s observed, %s prior good, %s more still listed)",
-        company, assessment.status, len(current_ids), observed, prior_good or 0,
-        len(confirmed - current_ids),
+        "Lifecycle %s: %s (%s current, %s prior good)",
+        company, assessment.status, len(current_ids), prior_good or 0,
     )
     return assessment
-
-
-def observed_postings(jobs: list[dict[str, Any]]) -> int:
-    """Openings this run saw: a role card counts its postings, a listing counts one.
-
-    Coverage compares this with the last complete run, so a company that
-    switches to role cards (10,729 postings -> 615 cards) is not mistaken for
-    a broken scrape, and its old per-posting rows close on the first complete
-    card run.
-    """
-    by_id = {str(job.get("job_id")): job for job in jobs if job.get("job_id")}
-    return sum(max(1, int(job.get("open_postings") or 1)) for job in by_id.values())
 
 
 def _load_company_jobs(
@@ -281,19 +241,6 @@ def _listed_at_by_company(
         company = _company_in(path) if read_at else None
         if read_at and company in eligible_companies:
             found[company] = min(read_at, found.get(company, read_at))
-    return found
-
-
-def _also_listed_by_company(
-    json_files: list[Path], eligible_companies: set[str]
-) -> dict[str, frozenset[str]]:
-    found: dict[str, frozenset[str]] = {}
-    for path in json_files:
-        listed = path.with_name(ALSO_LISTED_NAME)
-        company = _company_in(path) if listed.exists() else None
-        if company in eligible_companies:
-            ids = json.loads(listed.read_text(encoding="utf-8"))
-            found[company] = found.get(company, frozenset()) | frozenset(ids)
     return found
 
 

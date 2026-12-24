@@ -520,7 +520,7 @@ Confirmed blocked: Engie, GE Aerospace, Ford, Medtronic, Inspire Brands, Hitachi
 
 **6. Missing descriptions (Accenture & Publicis Sapient fixed 2026-12-24; remaining: Kotak & Wells Fargo).** **Accenture** (6,504 missing JDs) moved to `accenture_elastic` (full inline JDs, live-verified) and **Publicis Sapient** (133-char stubs) fixed on AEM `data-react-props` (3.3k–6.7k JDs, live-verified) — both will populate on the next full run. Remaining: **Kotak Mahindra Bank** 5,923 (role cards are the plan, blocked on Item 7) and **Wells Fargo** 767 (Cloudflare-challenged).
 
-**7. Role cards (`public.job_postings`).** `public.job_postings` was created on 2026-11-30 and no longer exists in production. Being verified in `True_Yodha` (with `ROLE_CARD_COMPANIES` unset, normal scrapes are unaffected).
+**7. ✅ Retired 2026-12-24 (True_Yodha spec #82 R6): scraper role-card folding and Workday slice confirmation.** Myro now groups live openings by `public.job_role` at read time; the old scraper-side card folding, postings sync, and Workday slice confirmation code were deleted.
 
 *(Closed 2026-12-24: Codex automation `daily-trusted-career-poll` is closed and inactive.)*
 

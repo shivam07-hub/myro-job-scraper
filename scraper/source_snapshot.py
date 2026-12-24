@@ -175,7 +175,6 @@ def finalize_source_snapshot(
     dry_run: bool,
     write_skill_facts: bool = True,
     eligible_job_ids: dict[str, dict[str, str]] | None = None,
-    role_cards: dict[str, list[dict]] | None = None,
 ) -> dict[str, Any]:
     """Say what every published company's list showed and did not show.
 
@@ -193,7 +192,6 @@ def finalize_source_snapshot(
         dry_run=dry_run,
         write_skill_facts=write_skill_facts,
         eligible_job_ids=eligible_job_ids,
-        role_cards=role_cards,
     )
 
 

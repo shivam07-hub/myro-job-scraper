@@ -11,7 +11,6 @@ import json
 import hashlib
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable
 from utils import company_slug
 from config import OUTPUT_BASE
 from job_career_band import normalize_job_career_band
@@ -22,8 +21,6 @@ from location_vocab import is_country_name, is_india_state
 from schema import CANONICAL_FIELDS, MIN_JOB_DESCRIPTION_LEN, MISSING_JD_NOTE, lacks_description
 
 COMPLETE_MARKER_NAME = "jobs.complete"
-#: Every id seen on a list too long to read whole (ProviderResult.also_listed).
-ALSO_LISTED_NAME = "also_listed.json"
 
 
 def write_complete_marker(folder: Path, job_count: int, new_count: int, run_id: str = "") -> None:
@@ -186,7 +183,6 @@ def save_jobs(
     write_marker: bool = True,
     run_id: str = "",
     run_date: str | None = None,
-    also_listed: Iterable[str] = (),
 ) -> tuple[str, int]:
     """
     Write jobs to All_CSV_Outputs/{Company}/Outputs/YYYY_MM_DD/jobs.json.
@@ -261,13 +257,6 @@ def save_jobs(
     # Atomic JSON write: tmp → rename (POSIX atomic)
     tmp_path.write_text(json.dumps(all_jobs, indent=2, ensure_ascii=False), encoding='utf-8')
     tmp_path.rename(json_path)
-
-    # Always this run's own answer: ids left by an earlier run today would be
-    # vouched for with this run's time.
-    also_listed_path = folder / ALSO_LISTED_NAME
-    also_listed_path.unlink(missing_ok=True)
-    if also_listed:
-        also_listed_path.write_text(json.dumps(sorted(also_listed)), encoding='utf-8')
 
     # Marker written only after jobs.json succeeds (skipped for page-level saves)
     if write_marker:
