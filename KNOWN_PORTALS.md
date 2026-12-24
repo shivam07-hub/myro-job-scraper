@@ -55,7 +55,7 @@ Each entry: Company | Human Careers URL | ATS Platform | Scraping API / Endpoint
 
 | Company | Careers URL | Tenant | Instance | Career Site | India Jobs | Status |
 |---------|-------------|--------|----------|-------------|-----------|--------|
-| Accenture | https://www.accenture.com/us-en/careers | accenture | wd103 | AccentureCareers | ~800+ | ✅ working |
+| Accenture | https://www.accenture.com/us-en/careers | accenture | wd103 | AccentureCareers | 33,296 | ✅ working — one list shows 2,000; the rest is read in parts to confirm the jobs Myro has (2026-12-24) |
 | Postman | https://www.postman.com/company/careers/open-positions/ | postman | wd108 | careers | 11 | ✅ RECRACKED 2026-09-30 — moved from Greenhouse to Workday (link found on careers page); 35 global, 11 India (Bangalore/Hyderabad) |
 | Airbus | https://www.airbus.com/en/careers | ag | wd3 | Airbus | ~150 | ✅ working |
 | Chanel | https://cc.wd3.myworkdayjobs.com/ChanelCareers | cc | wd3 | ChanelCareers | 1 | ✅ working (1 India job only) |

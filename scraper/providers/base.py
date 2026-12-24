@@ -69,6 +69,8 @@ class ProviderResult:
     fallback_policy:  str | None     = None
     fallback_reason:  str | None     = None
     fallback_portal:  dict | None    = None
+    #: Every id seen on a list too long to read whole. Most are not in ``jobs``.
+    also_listed:      frozenset[str] = frozenset()
 
     @classmethod
     def success(cls, jobs: list[dict]) -> "ProviderResult":
