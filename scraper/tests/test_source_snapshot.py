@@ -429,3 +429,72 @@ def test_ingest_jobs_splits_on_statement_timeout() -> None:
 
     assert [len(rows) for _, rows in sb.calls] == [2, 1, 1]
     assert counts["rows"] == 2
+
+
+def test_ingest_jobs_backs_off_without_splitting_on_postgrest_unavailable() -> None:
+    """When PostgREST returns PGRST002 during DB recovery, back off and retry
+    the batch instead of splitting into single-row bursts or crashing."""
+
+    class FlakyIngestSb:
+        def __init__(self) -> None:
+            self.calls: list[int] = []
+
+        def rpc(self, _name: str, params: dict):
+            rows = params["p_rows"]
+
+            def execute(_self):
+                self.calls.append(len(rows))
+                if len(self.calls) <= 2:
+                    raise APIError({
+                        "message": "Could not query the database for the schema cache. Retrying.",
+                        "code": "PGRST002",
+                        "hint": None,
+                        "details": None,
+                    })
+                return type("Response", (), {
+                    "data": {"rows": len(rows), "inserted": len(rows), "updated": 0, "stamped": 0, "unchanged": 0}
+                })()
+
+            return type("Rpc", (), {"execute": execute})()
+
+    sb = FlakyIngestSb()
+    sleeps: list[float] = []
+    counts = ingest_jobs(
+        sb,
+        [{"job_id": "a", "job_title": "A"}, {"job_id": "b", "job_title": "B"}],
+        sleep=sleeps.append,
+    )
+
+    assert sb.calls == [2, 2, 2]
+    assert sleeps == [10, 20]
+    assert counts["inserted"] == 2
+
+
+def test_upsert_jobs_paces_mutating_batches_at_ingest_batch_size(monkeypatch) -> None:
+    import csv_importer
+
+    sb = PostgrestSb()
+    sleeps: list[float] = []
+    batch_sizes: list[int] = []
+
+    def fake_ingest(_sb, batch, listed_at=None):
+        batch_sizes.append(len(batch))
+        return Counter({"rows": len(batch), "inserted": len(batch), "updated": 0, "stamped": 0, "unchanged": 0})
+
+    monkeypatch.setattr(csv_importer, "_INGEST_BATCH_SIZE", 2)
+    monkeypatch.setattr(csv_importer, "_INGEST_WRITE_PAUSE_SECONDS", 0.75)
+    monkeypatch.setattr(csv_importer, "ingest_jobs", fake_ingest)
+    monkeypatch.setattr(csv_importer.time, "sleep", sleeps.append)
+
+    _upsert_jobs(
+        sb,
+        [_job(f"j-{i}") for i in range(5)],
+        20261225,
+        Counter(),
+        source_only=True,
+        supports_forward_enrichment=False,
+    )
+
+    assert batch_sizes == [2, 2, 1]
+    # Pauses between mutating batches, never after the last batch.
+    assert sleeps == [0.75, 0.75]

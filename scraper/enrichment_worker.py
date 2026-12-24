@@ -426,10 +426,16 @@ class BackendUnavailable(Exception):
     """Supabase kept failing in transport; pause and let the cycle restart us."""
 
 
+_TRANSIENT_BACKEND_CODES = frozenset({"57014", "53300", "57P03", "PGRST000", "PGRST002", "PGRST003"})
+
+
 def _is_transient_backend_error(exc: BaseException) -> bool:
-    if isinstance(exc, httpx.TransportError):
+    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
         return True
-    return getattr(exc, "code", None) == "57014" or "statement timeout" in str(exc)
+    if getattr(exc, "code", None) in _TRANSIENT_BACKEND_CODES:
+        return True
+    text = str(exc).lower()
+    return "statement timeout" in text or "schema cache" in text
 
 
 def run_worker(

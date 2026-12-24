@@ -277,6 +277,24 @@ def test_worker_pauses_when_the_backend_stays_down() -> None:
     assert len(sleeps) == enrichment_worker.MAX_BACKEND_FAILURES - 1
 
 
+def test_worker_pauses_on_postgrest_schema_cache_outage() -> None:
+    from postgrest.exceptions import APIError
+
+    outage = APIError({
+        "code": "PGRST002",
+        "message": "Could not query the database for the schema cache. Retrying.",
+        "details": None,
+        "hint": None,
+    })
+    queue = ReadingQueue([_row(1, "a"), _row(2, "b")], [outage] * 10)
+    sleeps: list[float] = []
+
+    counts = _drain(queue, sleeps)
+
+    assert counts["backend_unavailable"] == 1
+    assert len(sleeps) == enrichment_worker.MAX_BACKEND_FAILURES - 1
+
+
 def test_worker_does_not_swallow_programming_errors() -> None:
     queue = ReadingQueue([_row(1, "a")], [KeyError("msg_id")])
 

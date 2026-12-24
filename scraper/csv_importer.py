@@ -112,6 +112,13 @@ _FORWARD_ENRICHMENT_COLUMNS = {
 }
 
 _BATCH_SIZE = 200
+# Full-row `ingest_job_observations` payloads carry complete JDs (~4.5 KB/row).
+# On 2026-12-24, 202 back-to-back 200-row (~950 KB) batches exhausted Supabase
+# Micro's CPU/EBS burst budget and stalled autovacuum + Google Auth. Capping
+# ingest batches at 100 rows and pausing briefly after mutating batches keeps
+# large publishes smooth without slowing small daily deltas.
+_INGEST_BATCH_SIZE = 100
+_INGEST_WRITE_PAUSE_SECONDS = float(os.getenv("INGEST_WRITE_PAUSE_SECONDS", "0.75"))
 _UNKNOWN_LOCATION_THRESHOLD = 0.10
 _LOCATION_PARSER_VERSION = "v1"
 _DEFAULT_PROFILE_VERSION = "cv_profile_v1"
@@ -1267,8 +1274,16 @@ def _upsert_jobs(
     # sighting stamps, a current one is not written (see `ingest_jobs`). A new or
     # closed job seen here is live in the same write.
     written: Counter[str] = Counter()
-    for i in range(0, len(rows), _BATCH_SIZE):
-        written.update(ingest_jobs(sb, rows[i:i + _BATCH_SIZE], listed_at=listed_at))
+    for i in range(0, len(rows), _INGEST_BATCH_SIZE):
+        batch_written = ingest_jobs(sb, rows[i:i + _INGEST_BATCH_SIZE], listed_at=listed_at)
+        written.update(batch_written)
+        mutated = (
+            batch_written.get("inserted", 0)
+            + batch_written.get("updated", 0)
+            + batch_written.get("stamped", 0)
+        )
+        if mutated > 0 and i + _INGEST_BATCH_SIZE < len(rows) and _INGEST_WRITE_PAUSE_SECONDS > 0:
+            time.sleep(_INGEST_WRITE_PAUSE_SECONDS)
     log.info(
         "jobs ingest: %s rows, %s inserted, %s rewritten, %s stamped, %s unchanged",
         written["rows"],

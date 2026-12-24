@@ -8,9 +8,11 @@ live is decided by True_Yodha (`listing_evidence`), and so is its removal.
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from typing import Any, Callable
 
+import httpx
 from postgrest.exceptions import APIError
 
 from job_summary import extractive_job_summary
@@ -24,10 +26,18 @@ log = logging.getLogger("source_snapshot")
 # and under the statement timeout that wide pages hit at 1,000.
 _SUMMARY_PAGE = 200
 _SUMMARY_COLUMNS = "job_id,job_title,job_description,job_summary"
+_TRANSIENT_BACKEND_CODES = frozenset({"PGRST000", "PGRST002", "PGRST003", "53300", "57P03"})
+_TRANSIENT_BACKOFF_SECONDS = (10, 20, 30)
 
 
 def is_statement_timeout(exc: Exception) -> bool:
     return isinstance(exc, APIError) and getattr(exc, "code", None) == "57014"
+
+
+def is_transient_backend_error(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
+        return True
+    return isinstance(exc, APIError) and getattr(exc, "code", None) in _TRANSIENT_BACKEND_CODES
 
 
 def _key_set_groups(rows: list[dict]) -> list[list[dict]]:
@@ -37,24 +47,47 @@ def _key_set_groups(rows: list[dict]) -> list[list[dict]]:
     return list(groups.values())
 
 
-def _split_on_timeout(rows: list[dict], write: Callable[[list[dict]], None], label: str) -> None:
+def _split_on_timeout(
+    rows: list[dict],
+    write: Callable[[list[dict]], None],
+    label: str,
+    *,
+    sleep: Callable[[float], object] = time.sleep,
+) -> None:
     if not rows:
         return
-    try:
-        write(rows)
-    except Exception as exc:
-        if not is_statement_timeout(exc) or len(rows) == 1:
-            raise
-        mid = max(1, len(rows) // 2)
-        log.warning(
-            "%s timed out for %s rows; retrying as %s + %s",
-            label,
-            len(rows),
-            mid,
-            len(rows) - mid,
-        )
-        _split_on_timeout(rows[:mid], write, label)
-        _split_on_timeout(rows[mid:], write, label)
+    transient_attempts = 0
+    while True:
+        try:
+            write(rows)
+            return
+        except Exception as exc:
+            if is_transient_backend_error(exc) and transient_attempts < len(_TRANSIENT_BACKOFF_SECONDS):
+                delay = _TRANSIENT_BACKOFF_SECONDS[transient_attempts]
+                transient_attempts += 1
+                log.warning(
+                    "%s hit transient backend error (%s); backing off %ss before retry %s/%s",
+                    label,
+                    getattr(exc, "code", None) or exc.__class__.__name__,
+                    delay,
+                    transient_attempts,
+                    len(_TRANSIENT_BACKOFF_SECONDS),
+                )
+                sleep(delay)
+                continue
+            if not is_statement_timeout(exc) or len(rows) == 1:
+                raise
+            mid = max(1, len(rows) // 2)
+            log.warning(
+                "%s timed out for %s rows; retrying as %s + %s",
+                label,
+                len(rows),
+                mid,
+                len(rows) - mid,
+            )
+            _split_on_timeout(rows[:mid], write, label, sleep=sleep)
+            _split_on_timeout(rows[mid:], write, label, sleep=sleep)
+            return
 
 
 def upsert_rows(
@@ -82,7 +115,13 @@ def upsert_rows(
         _split_on_timeout(group, write, f"{table_name} upsert")
 
 
-def ingest_jobs(sb: Any, rows: list[dict], *, listed_at: str | None = None) -> Counter[str]:
+def ingest_jobs(
+    sb: Any,
+    rows: list[dict],
+    *,
+    listed_at: str | None = None,
+    sleep: Callable[[float], object] = time.sleep,
+) -> Counter[str]:
     """Write source rows to `jobs` through True_Yodha's `ingest_job_observations`.
 
     A PostgREST upsert rewrote every re-observed row: the description again,
@@ -100,7 +139,7 @@ def ingest_jobs(sb: Any, rows: list[dict], *, listed_at: str | None = None) -> C
         totals.update(sb.rpc("ingest_job_observations", params).execute().data or {})
 
     for group in _key_set_groups(rows):
-        _split_on_timeout(group, write, "jobs ingest")
+        _split_on_timeout(group, write, "jobs ingest", sleep=sleep)
     return totals
 
 
