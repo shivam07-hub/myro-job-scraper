@@ -32,7 +32,13 @@ from job_embedding_state import (
     build_job_query_text,
     job_embedding_input_hash,
 )
-from lm_worker_lock import BUSY_EXIT_CODE, WorkerBusy, local_inference_lock
+from lm_worker_lock import (
+    BACKEND_UNAVAILABLE_EXIT,
+    BUSY_EXIT_CODE,
+    INFERENCE_UNAVAILABLE_EXIT,
+    WorkerBusy,
+    local_inference_lock,
+)
 
 
 from environment import load_environment
@@ -42,7 +48,10 @@ log = logging.getLogger("job_embedding_worker")
 
 MAX_CONSECUTIVE_FAILURES = 3
 FAILURE_BACKOFF_SECONDS = 30
-# Every applied vector is an HNSW insert, so apply time grows with the batch.
+# Every applied vector is an HNSW insert into a 159 MB index on Micro (224 MB
+# shared_buffers), so smaller default batches + a short pause prevent IO spikes.
+DEFAULT_BATCH_SIZE = 16
+DEFAULT_BATCH_PAUSE_SECONDS = float(os.getenv("EMBEDDING_BATCH_PAUSE_SECONDS", "1.5"))
 MIN_BATCH_SIZE = 4
 SHRINK_BACKOFF_SECONDS = 5
 
@@ -305,10 +314,14 @@ def run_worker(
     max_jobs: int,
     max_attempts: int,
     sleep: Callable[[float], object] = time.sleep,
+    batch_pause_seconds: float = 0.0,
+    max_duration_seconds: float = 0.0,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> dict[str, int]:
     counts = {"claimed": 0, "applied": 0, "rejected": 0, "retryable": 0, "aborted": 0}
     consecutive_failures = 0
     current_batch = batch_size
+    started_at = monotonic()
 
     def keep_going(stage: str, exc: Exception) -> bool:
         # One failure is usually contention: the post-publish analytics
@@ -321,6 +334,7 @@ def run_worker(
         consecutive_failures += 1
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
             counts["aborted"] = 1
+            counts["backend_aborted"] = 1
             log.error(
                 "Embedding %s failed %s times in a row; stopping: %s",
                 stage, consecutive_failures, exc,
@@ -332,6 +346,13 @@ def run_worker(
         return True
 
     while counts["claimed"] < max_jobs:
+        if max_duration_seconds > 0 and monotonic() - started_at >= max_duration_seconds:
+            counts["time_capped"] = 1
+            log.info(
+                "Embedding wall-clock cap reached (%ss); stopping cleanly with %s applied",
+                int(max_duration_seconds), counts["applied"],
+            )
+            break
         try:
             jobs = store.claim(min(current_batch, max_jobs - counts["claimed"]), max_attempts)
         except Exception as exc:
@@ -348,6 +369,12 @@ def run_worker(
                 store=store,
                 max_attempts=max_attempts,
             )
+        except (EmbeddingUnavailable, InvalidEmbedding) as exc:
+            counts["retryable"] += len(jobs)
+            counts["aborted"] = 1
+            counts["inference_aborted"] = 1
+            log.error("Local embedding inference failed; stopping: %s", exc)
+            break
         except Exception as exc:
             counts["retryable"] += len(jobs)
             if len(jobs) > MIN_BATCH_SIZE:
@@ -372,6 +399,15 @@ def run_worker(
             "Embedding progress: claimed=%s applied=%s rejected=%s",
             counts["claimed"], counts["applied"], counts["rejected"],
         )
+        if max_duration_seconds > 0 and monotonic() - started_at >= max_duration_seconds:
+            counts["time_capped"] = 1
+            log.info(
+                "Embedding wall-clock cap reached (%ss); stopping cleanly with %s applied",
+                int(max_duration_seconds), counts["applied"],
+            )
+            break
+        if batch_pause_seconds > 0 and counts["claimed"] < max_jobs and len(jobs) >= current_batch:
+            sleep(batch_pause_seconds)
     return counts
 
 
@@ -385,10 +421,12 @@ def _supabase() -> Client:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Embed recent jobs with local LM Studio")
-    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     parser.add_argument("--max-jobs", type=int, default=1000)
     parser.add_argument("--max-attempts", type=int, default=5)
     parser.add_argument("--timeout-seconds", type=int, default=180)
+    parser.add_argument("--batch-pause-seconds", type=float, default=DEFAULT_BATCH_PAUSE_SECONDS)
+    parser.add_argument("--max-duration-seconds", type=float, default=0.0)
     parser.add_argument(
         "--runtime-model",
         default=JOB_EMBEDDING_MODEL,
@@ -450,13 +488,17 @@ def main() -> None:
                 batch_size=min(args.batch_size, 100),
                 max_jobs=args.max_jobs,
                 max_attempts=args.max_attempts,
+                batch_pause_seconds=max(0.0, args.batch_pause_seconds),
+                max_duration_seconds=max(0.0, args.max_duration_seconds),
             )
     except WorkerBusy as exc:
         log.error("%s", exc)
         raise SystemExit(BUSY_EXIT_CODE) from exc
     log.info("Job embedding worker complete: %s", counts)
-    if counts["aborted"]:
-        raise SystemExit(4)
+    if counts.get("backend_aborted"):
+        raise SystemExit(BACKEND_UNAVAILABLE_EXIT)
+    if counts.get("aborted"):
+        raise SystemExit(INFERENCE_UNAVAILABLE_EXIT)
 
 
 if __name__ == "__main__":

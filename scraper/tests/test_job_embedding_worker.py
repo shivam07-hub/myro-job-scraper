@@ -329,3 +329,43 @@ def test_client_rejects_wrong_vector_dimension() -> None:
 
     with pytest.raises(InvalidEmbedding, match="2 dimensions"):
         client.embed(["one"])
+
+
+def test_run_worker_paces_batches_and_stops_at_wall_clock_cap() -> None:
+    store = FakeStore([[_job("a"), _job("b")], [_job("c"), _job("d")], [_job("e"), _job("f")]])
+    sleeps: list[float] = []
+    now = iter([0.0, 0.0, 2.0, 2.0, 11.0])
+
+    counts = run_worker(
+        store,
+        FakeClient(),  # type: ignore[arg-type]
+        batch_size=2,
+        max_jobs=10,
+        max_attempts=5,
+        sleep=sleeps.append,
+        batch_pause_seconds=1.5,
+        max_duration_seconds=10.0,
+        monotonic=lambda: next(now, 11.0),
+    )
+
+    assert counts["applied"] == 4
+    assert counts["time_capped"] == 1
+    assert sleeps == [1.5]
+
+
+def test_run_worker_distinguishes_inference_drop_from_backend_abort() -> None:
+    from job_embedding_worker import EmbeddingUnavailable
+
+    store = FakeStore([[_job("a"), _job("b")]])
+    counts = run_worker(
+        store,
+        FakeClient(error=EmbeddingUnavailable("LM Studio down")),  # type: ignore[arg-type]
+        batch_size=16,
+        max_jobs=10,
+        max_attempts=5,
+        sleep=lambda _: None,
+    )
+
+    assert counts["aborted"] == 1
+    assert counts.get("inference_aborted") == 1
+    assert counts.get("backend_aborted") is None

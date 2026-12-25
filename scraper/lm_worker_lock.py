@@ -22,11 +22,16 @@ from typing import Iterator
 
 LOCK_DIR = Path(__file__).resolve().parent.parent / "logs"
 LOCK_NAME = "lm_inference_worker.lock"
+POLL_LOCK_NAME = "daily_poll.lock"
+PUBLISH_LOCK_NAME = "publish_write.lock"
 
-# Exit code for "another local-inference worker holds the lock". Distinct from
-# argparse's 2 and from a genuine drain failure, so a supervising loop can tell
-# "wait your turn" apart from "this run is broken".
+# Distinct worker exit codes so daily_cycle knows what actually happened:
+#   3 = another local-inference worker holds the lock (quiet skip)
+#   4 = local inference (LM Studio) unavailable / dropped (bounded reload)
+#   5 = Supabase backend unavailable / stalled (pause immediately, zero retries)
 BUSY_EXIT_CODE = 3
+INFERENCE_UNAVAILABLE_EXIT = 4
+BACKEND_UNAVAILABLE_EXIT = 5
 
 
 class WorkerBusy(RuntimeError):
@@ -60,3 +65,50 @@ def local_inference_lock(worker_name: str) -> Iterator[None]:
         with contextlib.suppress(Exception):
             fcntl.flock(handle, fcntl.LOCK_UN)
         handle.close()
+
+
+@contextlib.contextmanager
+def publish_write_lock(owner: str = "csv_importer") -> Iterator[None]:
+    """Mark an active local DB publish so inference drains stay out of its way.
+
+    Uses a shared lock (`LOCK_SH`) so independent importers never deadlock each
+    other (nor a parent `daily_poll` holding `daily_poll.lock`), while
+    `is_publish_active()` probes with a non-blocking exclusive lock (`LOCK_EX`).
+    """
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = LOCK_DIR / PUBLISH_LOCK_NAME
+    handle = lock_path.open("a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
+
+
+def _lock_file_is_held(lock_path: Path) -> bool:
+    if not lock_path.exists():
+        return False
+    try:
+        handle = lock_path.open("r", encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        with contextlib.suppress(Exception):
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        return False
+    finally:
+        handle.close()
+
+
+def is_publish_active() -> bool:
+    """True when a local daily_poll or csv_importer publish currently holds its lock."""
+    return (
+        _lock_file_is_held(LOCK_DIR / POLL_LOCK_NAME)
+        or _lock_file_is_held(LOCK_DIR / PUBLISH_LOCK_NAME)
+    )

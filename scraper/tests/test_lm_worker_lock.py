@@ -108,3 +108,15 @@ def test_unload_failure_does_not_abort_the_cycle(monkeypatch) -> None:
 
     assert result["unloaded"] is False
     assert "lms not installed" in result["reason"]
+
+
+def test_publish_write_lock_signals_active_publish_and_allows_shared_importers(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(lm_worker_lock, "LOCK_DIR", tmp_path)
+
+    assert lm_worker_lock.is_publish_active() is False
+    with lm_worker_lock.publish_write_lock("csv_importer"):
+        assert lm_worker_lock.is_publish_active() is True
+        # Second importer can also hold the shared lock without deadlocking.
+        with lm_worker_lock.publish_write_lock("csv_importer_2"):
+            assert lm_worker_lock.is_publish_active() is True
+    assert lm_worker_lock.is_publish_active() is False

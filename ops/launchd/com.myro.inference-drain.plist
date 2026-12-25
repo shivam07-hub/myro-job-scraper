@@ -19,7 +19,7 @@
   <key>StartInterval</key>
   <integer>3600</integer>
   <key>RunAtLoad</key>
-  <true/>
+  <false/>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>

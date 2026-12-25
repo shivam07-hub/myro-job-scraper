@@ -23,6 +23,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import math
@@ -73,6 +74,7 @@ from location_vocab import (  # noqa: E402
 from postgrest_pages import read_all_rows  # noqa: E402
 from role_detail import stated_role_detail  # noqa: E402
 from schema import MIN_JOB_DESCRIPTION_LEN  # noqa: E402
+from lm_worker_lock import publish_write_lock  # noqa: E402
 import scrape_outcomes  # noqa: E402
 from source_snapshot import finalize_source_snapshot, hold_known_descriptions, ingest_jobs, upsert_rows  # noqa: E402
 from trusted_job_lifecycle import listed_at, record_failed_run  # noqa: E402
@@ -1960,102 +1962,105 @@ def main() -> None:
     failed_imports: list[tuple[Path, str]] = []
     t0 = time.time()
 
-    for json_path in json_files:
-        # Audit, lifecycle and Stage A all run after this loop and belong to the
-        # whole run, so one company must not take them down (2026-10-21).
-        try:
-            result = import_file(
-                sb,
-                json_path,
-                skill_id_map,
-                drift_counter,
-                unknown_location_counter,
-                args.dry_run,
-                run_id,
-                source_only=args.source_only,
-                supports_forward_enrichment=supports_forward_enrichment,
-                publish_unclassified=args.publish_unclassified,
+    with contextlib.ExitStack() as write_stack:
+        if not args.dry_run:
+            write_stack.enter_context(publish_write_lock("csv_importer"))
+        for json_path in json_files:
+            # Audit, lifecycle and Stage A all run after this loop and belong to the
+            # whole run, so one company must not take them down (2026-10-21).
+            try:
+                result = import_file(
+                    sb,
+                    json_path,
+                    skill_id_map,
+                    drift_counter,
+                    unknown_location_counter,
+                    args.dry_run,
+                    run_id,
+                    source_only=args.source_only,
+                    supports_forward_enrichment=supports_forward_enrichment,
+                    publish_unclassified=args.publish_unclassified,
+                )
+            except Exception as exc:
+                log.exception(f"  {json_path}: import failed")
+                failed_imports.append((json_path, f"import failed: {type(exc).__name__}: {exc}"))
+                continue
+            if "error" in result:
+                log.warning(f"  {result['path']}: {result['error']}")
+                failed_imports.append((json_path, f"import failed: {result['error']}"))
+                continue
+
+            enriched = result.get("enriched", 0)
+            enriched_pct = round(enriched / result["jobs"] * 100) if result["jobs"] else 0
+            log.info(
+                f"  {result['company']} [{result['date']}]: "
+                f"{result['jobs']} jobs, "
+                f"{enriched_pct}% enriched"
+                + (f", {result['withheld']} withheld" if result.get("withheld") else "")
+                + (f", {result['outside_india']} outside India dropped" if result.get("outside_india") else "")
+                + (f", {result['unclassified']} unclassified" if result.get("unclassified") else "")
+                + (f", {result['duplicates']} duplicates collapsed" if result.get("duplicates") else "")
+                + (f", {result['drift']} drift" if result['drift'] else "")
+                + (f", {result['unknown_location_rows']} unknown locations" if result.get("unknown_location_rows") else "")
             )
-        except Exception as exc:
-            log.exception(f"  {json_path}: import failed")
-            failed_imports.append((json_path, f"import failed: {type(exc).__name__}: {exc}"))
-            continue
-        if "error" in result:
-            log.warning(f"  {result['path']}: {result['error']}")
-            failed_imports.append((json_path, f"import failed: {result['error']}"))
-            continue
+            total_jobs       += result["jobs"]
+            total_withheld   += result.get("withheld", 0)
+            total_outside_india += result.get("outside_india", 0)
+            total_unclassified += result.get("unclassified", 0)
+            total_duplicates += result.get("duplicates", 0)
+            total_drift      += result.get("drift", 0)
+            total_unknown_location_rows += result.get("unknown_location_rows", 0)
+            if result.get("company") and result.get("jobs"):
+                company = result["company"]
+                imported_company_job_ids.setdefault(company, {}).update(result.get("job_ids", {}))
 
-        enriched = result.get("enriched", 0)
-        enriched_pct = round(enriched / result["jobs"] * 100) if result["jobs"] else 0
-        log.info(
-            f"  {result['company']} [{result['date']}]: "
-            f"{result['jobs']} jobs, "
-            f"{enriched_pct}% enriched"
-            + (f", {result['withheld']} withheld" if result.get("withheld") else "")
-            + (f", {result['outside_india']} outside India dropped" if result.get("outside_india") else "")
-            + (f", {result['unclassified']} unclassified" if result.get("unclassified") else "")
-            + (f", {result['duplicates']} duplicates collapsed" if result.get("duplicates") else "")
-            + (f", {result['drift']} drift" if result['drift'] else "")
-            + (f", {result['unknown_location_rows']} unknown locations" if result.get("unknown_location_rows") else "")
-        )
-        total_jobs       += result["jobs"]
-        total_withheld   += result.get("withheld", 0)
-        total_outside_india += result.get("outside_india", 0)
-        total_unclassified += result.get("unclassified", 0)
-        total_duplicates += result.get("duplicates", 0)
-        total_drift      += result.get("drift", 0)
-        total_unknown_location_rows += result.get("unknown_location_rows", 0)
-        if result.get("company") and result.get("jobs"):
-            company = result["company"]
-            imported_company_job_ids.setdefault(company, {}).update(result.get("job_ids", {}))
+        elapsed = time.time() - t0
+        unknown_rate = (total_unknown_location_rows / total_jobs) if total_jobs else 0.0
+        top_unknown_aliases = [
+            {"alias": alias, "count": count}
+            for alias, count in unknown_location_counter.most_common(20)
+        ]
+        status = "blocked" if unknown_rate > _UNKNOWN_LOCATION_THRESHOLD else "ok"
+        message = None
+        if status == "blocked":
+            message = (
+                f"Unknown location rate {unknown_rate:.2%} exceeded threshold "
+                f"{_UNKNOWN_LOCATION_THRESHOLD:.2%}"
+            )
+            log.error(message)
+        if not args.dry_run:
+            _write_location_audit(
+                sb,
+                run_id=run_id,
+                total_rows=total_jobs,
+                unknown_location_rows=total_unknown_location_rows,
+                unknown_location_rate=unknown_rate,
+                top_unknown_aliases=top_unknown_aliases,
+                status=status,
+                message=message,
+            )
 
-    elapsed = time.time() - t0
-    unknown_rate = (total_unknown_location_rows / total_jobs) if total_jobs else 0.0
-    top_unknown_aliases = [
-        {"alias": alias, "count": count}
-        for alias, count in unknown_location_counter.most_common(20)
-    ]
-    status = "blocked" if unknown_rate > _UNKNOWN_LOCATION_THRESHOLD else "ok"
-    message = None
-    if status == "blocked":
-        message = (
-            f"Unknown location rate {unknown_rate:.2%} exceeded threshold "
-            f"{_UNKNOWN_LOCATION_THRESHOLD:.2%}"
+        lifecycle_summary = finalize_source_snapshot(
+            sb,
+            feed_run_id=run_id,
+            json_files=json_files,
+            skill_id_map=skill_id_map,
+            eligible_companies=set(imported_company_job_ids),
+            quality_status=status,
+            dry_run=args.dry_run,
+            # Source-only jobs have not completed Phase 2 skill extraction. Writing
+            # empty company-skill facts here would falsely mark real demand dormant.
+            write_skill_facts=not args.source_only,
+            eligible_job_ids=imported_company_job_ids,
         )
-        log.error(message)
-    if not args.dry_run:
-        _write_location_audit(
+        unpublished = 0 if args.dry_run else _record_unpublished_companies(
             sb,
             run_id=run_id,
-            total_rows=total_jobs,
-            unknown_location_rows=total_unknown_location_rows,
-            unknown_location_rate=unknown_rate,
-            top_unknown_aliases=top_unknown_aliases,
-            status=status,
-            message=message,
+            failed_imports=failed_imports,
+            published=set(imported_company_job_ids),
+            run_batch_date=run_batch_date,
+            company_filter=args.company,
         )
-
-    lifecycle_summary = finalize_source_snapshot(
-        sb,
-        feed_run_id=run_id,
-        json_files=json_files,
-        skill_id_map=skill_id_map,
-        eligible_companies=set(imported_company_job_ids),
-        quality_status=status,
-        dry_run=args.dry_run,
-        # Source-only jobs have not completed Phase 2 skill extraction. Writing
-        # empty company-skill facts here would falsely mark real demand dormant.
-        write_skill_facts=not args.source_only,
-        eligible_job_ids=imported_company_job_ids,
-    )
-    unpublished = 0 if args.dry_run else _record_unpublished_companies(
-        sb,
-        run_id=run_id,
-        failed_imports=failed_imports,
-        published=set(imported_company_job_ids),
-        run_batch_date=run_batch_date,
-        company_filter=args.company,
-    )
     log.info(
         "Trusted lifecycle: complete=%s partial=%s failed=%s unpublished=%s",
         lifecycle_summary["complete"],

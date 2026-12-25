@@ -303,3 +303,58 @@ def test_worker_does_not_swallow_programming_errors() -> None:
     except KeyError:
         return
     raise AssertionError("KeyError must propagate")
+
+
+def test_batch_claim_path_skips_fetch_job_and_respects_pause_and_time_cap() -> None:
+    from enrichment_worker import ClaimedBatch
+
+    class BatchStore(FakeStore):
+        def __init__(self) -> None:
+            super().__init__(None)
+            self.batches = [
+                ClaimedBatch(
+                    queue_read=5,
+                    resolved_shared=3,
+                    resolved_skipped=1,
+                    items=[(EnrichmentMessage(msg_id=101, read_count=1, job_id="j1", source_hash="source-hash", version=CORE_ENRICHMENT_VERSION, claimed=True), _job(job_id="j1"))],
+                ),
+                ClaimedBatch(
+                    queue_read=2,
+                    resolved_shared=1,
+                    resolved_skipped=0,
+                    items=[(EnrichmentMessage(msg_id=102, read_count=1, job_id="j2", source_hash="source-hash", version=CORE_ENRICHMENT_VERSION, claimed=True), _job(job_id="j2"))],
+                ),
+                ClaimedBatch(queue_read=0, resolved_shared=0, resolved_skipped=0, items=[]),
+            ]
+
+        def fetch_job(self, job_id: str):
+            raise AssertionError("batch claim already returned the job row")
+
+        def claim_batch(self, *, quantity: int, visibility_seconds: int) -> ClaimedBatch:
+            return self.batches.pop(0)
+
+    store = BatchStore()
+    queue = FakeQueue()
+    sleeps: list[float] = []
+    ticks = iter([0.0, 0.0, 5.0, 5.0, 12.0])
+
+    counts = run_worker(
+        None,
+        batch_size=10,
+        visibility_seconds=60,
+        max_messages=10,
+        max_attempts=5,
+        queue=queue,
+        store=store,
+        enrich=_successful_enrich,
+        sleep=sleeps.append,
+        write_pause_seconds=0.25,
+        max_duration_seconds=10.0,
+        monotonic=lambda: next(ticks, 12.0),
+    )
+
+    assert counts["complete"] == 2
+    assert counts["answered_or_claimed"] == 4
+    assert counts["skipped_in_sql"] == 1
+    assert counts["time_capped"] == 1
+    assert sleeps == [0.25]

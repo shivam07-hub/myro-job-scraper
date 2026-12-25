@@ -250,3 +250,156 @@ def test_inference_only_never_polls(monkeypatch) -> None:
     daily_cycle.main()
 
     assert calls == []
+
+
+# ── Queue-first gate, adaptive budget, explicit unload & backend pause ─────────
+
+
+def test_select_drain_budget_splits_ist_daytime_and_overnight() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    overnight = daily_cycle.select_drain_budget(datetime(2026, 12, 25, 2, 30, tzinfo=ist))
+    daytime = daily_cycle.select_drain_budget(datetime(2026, 12, 25, 14, 0, tzinfo=ist))
+    late_evening = daily_cycle.select_drain_budget(datetime(2026, 12, 25, 0, 30, tzinfo=ist))
+
+    assert overnight.window == "overnight"
+    assert overnight.max_embeddings == 640
+    assert overnight.max_messages == 400
+    assert overnight.embedding_batch_size == 16
+
+    assert daytime.window == "daytime"
+    assert daytime.max_embeddings == 128
+    assert daytime.max_messages == 60
+    assert late_evening.window == "daytime"
+
+
+def test_idle_queues_never_load_any_lm_studio_model(monkeypatch) -> None:
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_job_embedding_ready",
+        lambda **k: (_ for _ in ()).throw(AssertionError("must not load embedding model")),
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_inference_ready",
+        lambda **k: (_ for _ in ()).throw(AssertionError("must not load generative model")),
+    )
+    report = {"status": "running", "steps": {}}
+
+    failure = daily_cycle.run_inference_stages(
+        report,
+        env={},
+        embeddings=["embed"],
+        worker=["enrich"],
+        model_ttl_seconds=60,
+        timeout_seconds=1,
+        peek=lambda: {"embeddings_due": False, "enrichment_due": False},
+        publish_active=lambda: False,
+    )
+
+    assert failure is None
+    assert report["status"] == "idle"
+    assert report["steps"] == {}
+
+
+def test_active_publish_skips_before_peeking_or_loading_models(monkeypatch) -> None:
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_job_embedding_ready",
+        lambda **k: (_ for _ in ()).throw(AssertionError("must not load models")),
+    )
+    report = {"status": "running", "steps": {}}
+
+    failure = daily_cycle.run_inference_stages(
+        report,
+        env={},
+        embeddings=["embed"],
+        worker=["enrich"],
+        model_ttl_seconds=60,
+        timeout_seconds=1,
+        peek=lambda: (_ for _ in ()).throw(AssertionError("must not query DB during publish")),
+        publish_active=lambda: True,
+    )
+
+    assert failure is None
+    assert report["status"] == "skipped_publish_active"
+
+
+def test_only_the_stage_with_work_loads_and_unloads_its_model(monkeypatch) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_job_embedding_ready",
+        lambda **k: (_ for _ in ()).throw(AssertionError("embeddings not due")),
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_inference_ready",
+        lambda **k: events.append("load_llm") or {"model_loaded": True},
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "run_enrichment_stage",
+        lambda *a, **k: events.append("run_llm") or {"returncode": 0, "restarts": 0},
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "unload_inference_model",
+        lambda **k: events.append("unload_llm") or {"unloaded": True},
+    )
+    report = {"status": "running", "steps": {}}
+
+    failure = daily_cycle.run_inference_stages(
+        report,
+        env={},
+        embeddings=["embed"],
+        worker=["enrich"],
+        model_ttl_seconds=60,
+        timeout_seconds=1,
+        peek=lambda: {"embeddings_due": False, "enrichment_due": True},
+    )
+
+    assert failure is None
+    assert report["status"] == "complete"
+    assert events == ["load_llm", "run_llm", "unload_llm"]
+
+
+def test_backend_unavailable_exit_5_never_restarts_and_unloads_model(monkeypatch) -> None:
+    step, calls = _stage(monkeypatch, [daily_cycle.BACKEND_UNAVAILABLE_EXIT])
+    assert step["returncode"] == daily_cycle.BACKEND_UNAVAILABLE_EXIT
+    assert calls["run"] == 1
+    assert calls["ensure"] == 0
+
+    unloaded: list[str] = []
+    monkeypatch.setattr(daily_cycle, "ensure_job_embedding_ready", lambda **k: {"ok": True})
+    monkeypatch.setattr(
+        daily_cycle,
+        "_run",
+        lambda cmd, *, env: {"command": cmd, "returncode": daily_cycle.BACKEND_UNAVAILABLE_EXIT},
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "unload_embedding_model",
+        lambda **k: unloaded.append("embed") or {"unloaded": True},
+    )
+    monkeypatch.setattr(
+        daily_cycle,
+        "ensure_inference_ready",
+        lambda **k: (_ for _ in ()).throw(AssertionError("must not start enrichment when DB is down")),
+    )
+    report = {"status": "running", "steps": {}}
+
+    failure = daily_cycle.run_inference_stages(
+        report,
+        env={},
+        embeddings=["embed"],
+        worker=["enrich"],
+        model_ttl_seconds=60,
+        timeout_seconds=1,
+        peek=lambda: {"embeddings_due": True, "enrichment_due": True},
+    )
+
+    assert failure is None
+    assert report["status"] == "paused_backend_unavailable"
+    assert unloaded == ["embed"]

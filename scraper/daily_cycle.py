@@ -12,7 +12,8 @@ Remote allowlisted open-weight inference skips the LM Studio bootstrap.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -20,11 +21,20 @@ import shutil
 import subprocess
 import sys
 import time
+from typing import Callable
 from urllib.parse import urlparse
 
+import httpx
 import requests
+from postgrest.exceptions import APIError
+from supabase import create_client
 
-from lm_worker_lock import BUSY_EXIT_CODE
+from lm_worker_lock import (
+    BACKEND_UNAVAILABLE_EXIT,
+    BUSY_EXIT_CODE,
+    INFERENCE_UNAVAILABLE_EXIT,
+    is_publish_active,
+)
 
 from config import (
     INFERENCE_API_KEY,
@@ -41,6 +51,86 @@ ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
 LOG_DIR = REPO_ROOT / "logs"
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+_TRANSIENT_BACKEND_CODES = frozenset({"57014", "53300", "57P03", "PGRST000", "PGRST002", "PGRST003"})
+
+
+@dataclass(frozen=True)
+class DrainBudget:
+    """Time-of-day drainage slice sized for Supabase Micro + interactive Mac use."""
+
+    window: str  # "daytime" | "overnight"
+    max_embeddings: int
+    embedding_batch_size: int
+    embedding_pause_seconds: float
+    max_messages: int
+    enrichment_pause_seconds: float
+    max_stage_seconds: int
+
+
+def select_drain_budget(now: datetime | None = None) -> DrainBudget:
+    """Overnight (01:00-07:00 IST) clears big backlogs; daytime (07:00-01:00 IST)
+    keeps small bounded slices so neither the Mac nor Supabase Micro stalls."""
+    moment = (now or datetime.now(_IST)).astimezone(_IST)
+    if 1 <= moment.hour < 7:
+        return DrainBudget(
+            window="overnight",
+            max_embeddings=640,
+            embedding_batch_size=16,
+            embedding_pause_seconds=1.5,
+            max_messages=400,
+            enrichment_pause_seconds=0.25,
+            max_stage_seconds=2100,
+        )
+    return DrainBudget(
+        window="daytime",
+        max_embeddings=128,
+        embedding_batch_size=16,
+        embedding_pause_seconds=1.5,
+        max_messages=60,
+        enrichment_pause_seconds=0.25,
+        max_stage_seconds=600,
+    )
+
+
+def _is_transient_backend_error(exc: BaseException) -> bool:
+    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
+        return True
+    if isinstance(exc, APIError) and getattr(exc, "code", None) in _TRANSIENT_BACKEND_CODES:
+        return True
+    text = str(exc).lower()
+    return "statement timeout" in text or "schema cache" in text
+
+
+def peek_inference_work(sb=None) -> dict[str, bool]:
+    """Cheap indexed DB peek (~8ms) before touching LM Studio.
+
+    Returns which stages actually have claimable work. If Supabase credentials
+    are absent (local unit dry runs), falls open so explicit CLI runs still work.
+    """
+    if sb is None:
+        url = (os.getenv("SUPABASE_URL") or "").strip()
+        key = (os.getenv("SUPABASE_SERVICE_KEY") or "").strip()
+        if not url or not key:
+            return {
+                "embeddings_due": True,
+                "enrichment_priority_due": True,
+                "enrichment_queue_due": True,
+                "enrichment_due": True,
+            }
+        sb = create_client(url, key)
+    data = sb.rpc("inference_work_pending", {}).execute().data
+    payload = data if isinstance(data, dict) else {}
+    embeddings_due = bool(payload.get("embeddings_due"))
+    priority_due = bool(payload.get("enrichment_priority_due"))
+    queue_due = bool(payload.get("enrichment_queue_due"))
+    return {
+        "embeddings_due": embeddings_due,
+        "enrichment_priority_due": priority_due,
+        "enrichment_queue_due": queue_due,
+        "enrichment_due": priority_due or queue_due,
+    }
+
 
 def build_commands(
     *,
@@ -50,6 +140,10 @@ def build_commands(
     company: str | None,
     max_messages: int,
     max_embeddings: int,
+    embedding_batch_size: int = 16,
+    embedding_pause_seconds: float | None = None,
+    enrichment_pause_seconds: float | None = None,
+    max_stage_seconds: int | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     poll = [
         python,
@@ -65,18 +159,25 @@ def build_commands(
         python,
         str(ROOT / "job_embedding_worker.py"),
         "--batch-size",
-        "32",
-        "--max-jobs",
-        str(max_embeddings),
+        str(embedding_batch_size),
     ]
+    if embedding_pause_seconds is not None:
+        embeddings.extend(["--batch-pause-seconds", str(embedding_pause_seconds)])
+    if max_stage_seconds is not None and max_stage_seconds > 0:
+        embeddings.extend(["--max-duration-seconds", str(max_stage_seconds)])
+    embeddings.extend(["--max-jobs", str(max_embeddings)])
+
     worker = [
         python,
         str(ROOT / "enrichment_worker.py"),
         "--batch-size",
         "10",
-        "--max-messages",
-        str(max_messages),
     ]
+    if enrichment_pause_seconds is not None:
+        worker.extend(["--write-pause-seconds", str(enrichment_pause_seconds)])
+    if max_stage_seconds is not None and max_stage_seconds > 0:
+        worker.extend(["--max-duration-seconds", str(max_stage_seconds)])
+    worker.extend(["--max-messages", str(max_messages)])
     return poll, embeddings, worker
 
 
@@ -351,20 +452,14 @@ def ensure_job_embedding_ready(
     }
 
 
-def unload_embedding_model(*, env: dict[str, str]) -> dict:
-    """Free the embedding model's slot before the generative model is loaded.
-
-    Best-effort by design: if the unload fails the cycle should still continue
-    and let `ensure_inference_ready` try, because a failed unload is a worse
-    reason to abandon a completed scrape than a tight memory fit is.
-    """
+def _unload_local_model(model_id: str, *, env: dict[str, str]) -> dict:
     try:
         lms = _lms_binary()
     except RuntimeError as exc:
-        return {"unloaded": False, "reason": str(exc)}
+        return {"model": model_id, "unloaded": False, "reason": str(exc)}
 
     completed = subprocess.run(
-        [lms, "unload", JOB_EMBEDDING_MODEL],
+        [lms, "unload", model_id],
         cwd=ROOT,
         env=env,
         check=False,
@@ -372,10 +467,28 @@ def unload_embedding_model(*, env: dict[str, str]) -> dict:
         text=True,
     )
     return {
-        "model": JOB_EMBEDDING_MODEL,
+        "model": model_id,
         "unloaded": completed.returncode == 0,
         "returncode": completed.returncode,
     }
+
+
+def unload_embedding_model(*, env: dict[str, str]) -> dict:
+    """Free the embedding model's slot before the generative model is loaded.
+
+    Best-effort by design: if the unload fails the cycle should still continue
+    and let `ensure_inference_ready` try, because a failed unload is a worse
+    reason to abandon a completed scrape than a tight memory fit is.
+    """
+    return _unload_local_model(JOB_EMBEDDING_MODEL, env=env)
+
+
+def unload_inference_model(*, env: dict[str, str]) -> dict:
+    """Release the generative model's unified RAM as soon as enrichment finishes
+    instead of parking gigabytes resident until the next hourly TTL expiry."""
+    if INFERENCE_PROVIDER != "local":
+        return {"model": INFERENCE_MODEL, "unloaded": False, "reason": "remote_provider"}
+    return _unload_local_model(INFERENCE_MODEL, env=env)
 
 
 def _write_report(report: dict) -> Path:
@@ -386,7 +499,6 @@ def _write_report(report: dict) -> Path:
     return path
 
 
-INFERENCE_UNAVAILABLE_EXIT = 4
 ENRICHMENT_MAX_RESTARTS = 5
 ENRICHMENT_RESTART_WAIT_SECONDS = 60
 
@@ -405,9 +517,8 @@ def run_enrichment_stage(
     """Run the enrichment drain, restarting it when local inference drops.
 
     The worker exits 4 on inference_unavailable on purpose: it pauses rather
-    than burn the queue. A drain takes days on local hardware, and LM Studio
-    can unload its model in the middle (2026-10-01). Reload the model and
-    resume, a bounded number of times. Any other exit (busy, failure) stops.
+    than burn the queue. Exit 5 means Supabase backend unavailability — never
+    restart into a struggling database. Any other exit (busy=3, failure=1) stops.
     """
     run = run or _run
     ensure = ensure or ensure_inference_ready
@@ -436,12 +547,15 @@ def run_inference_stages(
     worker: list[str],
     model_ttl_seconds: int,
     timeout_seconds: int,
+    peek: Callable[[], dict[str, bool]] | None = None,
+    publish_active: Callable[[], bool] | None = None,
 ) -> str | None:
-    """Embeddings, then the model hand-off, then the enrichment drain.
+    """Queue-first gate -> embeddings -> explicit unload -> enrichment -> explicit unload.
 
     Shared by the full cycle and --inference-only (the laptop's hourly launchd
-    run). Returns a failure message, or None when the stages completed or were
-    skipped because another local-inference worker holds the lock.
+    run). When `peek` reports a stage has no due work, LM Studio is never
+    touched for that stage. Both local models are unloaded as soon as their
+    stage finishes so RAM stays free between runs.
     """
     def fail(step: str, message: str, error: str | None = None) -> str:
         report["status"] = "failed"
@@ -450,42 +564,74 @@ def run_inference_stages(
             report["error"] = error
         return message
 
-    try:
-        report["steps"]["embedding_inference"] = ensure_job_embedding_ready(
-            env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
-        )
-    except Exception as exc:
-        return fail("embedding_inference", "Daily cycle could not start job embeddings", str(exc))
-
-    report["steps"]["job_embeddings"] = _run(embeddings, env=env)
-    if report["steps"]["job_embeddings"]["returncode"] == BUSY_EXIT_CODE:
-        # The previous hour's drain still owns the model slot; let it finish.
-        report["status"] = "skipped_busy"
+    if publish_active is not None and publish_active():
+        report["status"] = "skipped_publish_active"
         return None
-    if report["steps"]["job_embeddings"]["returncode"] != 0:
-        return fail("job_embeddings", "Daily cycle failed during job embeddings")
 
-    # Hand the model slot over explicitly. Loading the generative model while the
-    # embedding model is still resident makes LM Studio evict one to fit the
-    # other, and the evicted side then fails as an unrelated-looking network
-    # error rather than anything naming the cause.
-    report["steps"]["embedding_unload"] = unload_embedding_model(env=env)
+    work = {"embeddings_due": True, "enrichment_due": True}
+    if peek is not None:
+        try:
+            work = peek()
+        except Exception as exc:
+            if _is_transient_backend_error(exc):
+                report["status"] = "paused_backend_unavailable"
+                report["error"] = str(exc)
+                return None
+            return fail("peek", "Daily cycle could not check pending inference queues", str(exc))
+        report["pending"] = work
+        if not work.get("embeddings_due") and not work.get("enrichment_due"):
+            report["status"] = "idle"
+            return None
 
-    try:
-        report["steps"]["inference"] = ensure_inference_ready(
-            env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
-        )
-    except Exception as exc:
-        return fail("inference", "Daily cycle could not start inference", str(exc))
+    if work.get("embeddings_due"):
+        try:
+            report["steps"]["embedding_inference"] = ensure_job_embedding_ready(
+                env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
+            )
+        except Exception as exc:
+            return fail("embedding_inference", "Daily cycle could not start job embeddings", str(exc))
 
-    report["steps"]["enrichment"] = run_enrichment_stage(
-        worker, env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
-    )
-    if report["steps"]["enrichment"]["returncode"] == BUSY_EXIT_CODE:
-        report["status"] = "skipped_busy"
-        return None
-    if report["steps"]["enrichment"]["returncode"] != 0:
-        return fail("enrichment", "Daily cycle failed during enrichment")
+        try:
+            report["steps"]["job_embeddings"] = _run(embeddings, env=env)
+        finally:
+            # Always free the embedding model slot, whether enrichment runs next
+            # or this stage exited early.
+            report["steps"]["embedding_unload"] = unload_embedding_model(env=env)
+
+        embed_rc = report["steps"]["job_embeddings"]["returncode"]
+        if embed_rc == BUSY_EXIT_CODE:
+            report["status"] = "skipped_busy"
+            return None
+        if embed_rc == BACKEND_UNAVAILABLE_EXIT:
+            report["status"] = "paused_backend_unavailable"
+            return None
+        if embed_rc != 0:
+            return fail("job_embeddings", "Daily cycle failed during job embeddings")
+
+    if work.get("enrichment_due"):
+        try:
+            report["steps"]["inference"] = ensure_inference_ready(
+                env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
+            )
+        except Exception as exc:
+            return fail("inference", "Daily cycle could not start inference", str(exc))
+
+        try:
+            report["steps"]["enrichment"] = run_enrichment_stage(
+                worker, env=env, model_ttl_seconds=model_ttl_seconds, timeout_seconds=timeout_seconds,
+            )
+        finally:
+            report["steps"]["inference_unload"] = unload_inference_model(env=env)
+
+        enrich_rc = report["steps"]["enrichment"]["returncode"]
+        if enrich_rc == BUSY_EXIT_CODE:
+            report["status"] = "skipped_busy"
+            return None
+        if enrich_rc == BACKEND_UNAVAILABLE_EXIT:
+            report["status"] = "paused_backend_unavailable"
+            return None
+        if enrich_rc != 0:
+            return fail("enrichment", "Daily cycle failed during enrichment")
 
     report["status"] = "complete"
     return None
@@ -499,8 +645,9 @@ def main() -> None:
     parser.add_argument("--company-cap", type=int, default=0,
                         help="Max jobs per company (default: 0 = unlimited).")
     parser.add_argument("--company", help="Run one company only")
-    parser.add_argument("--max-messages", type=int, default=100000)
-    parser.add_argument("--max-embeddings", type=int, default=100000)
+    parser.add_argument("--max-messages", type=int, default=None)
+    parser.add_argument("--max-embeddings", type=int, default=None)
+    parser.add_argument("--max-stage-seconds", type=int, default=None)
     parser.add_argument("--model-ttl-seconds", type=int, default=3600)
     parser.add_argument("--inference-timeout-seconds", type=int, default=180)
     parser.add_argument("--dry-run", action="store_true")
@@ -508,14 +655,25 @@ def main() -> None:
         "--inference-only", action="store_true",
         help="Skip the poll; run embeddings and the enrichment drain (laptop hourly run)",
     )
+    parser.add_argument(
+        "--adaptive-budget", action="store_true",
+        help="Apply IST daytime/overnight caps and Micro DB pacing automatically",
+    )
     args = parser.parse_args()
     if args.company_cap < 0:
         parser.error("--company-cap cannot be negative")
-    if min(
-        args.max_messages,
-        args.max_embeddings,
-        args.model_ttl_seconds,
-    ) < 1:
+
+    budget = select_drain_budget() if args.adaptive_budget else None
+    max_messages = args.max_messages if args.max_messages is not None else (
+        budget.max_messages if budget else 100000
+    )
+    max_embeddings = args.max_embeddings if args.max_embeddings is not None else (
+        budget.max_embeddings if budget else 100000
+    )
+    max_stage_seconds = args.max_stage_seconds if args.max_stage_seconds is not None else (
+        budget.max_stage_seconds if budget else None
+    )
+    if min(max_messages, max_embeddings, args.model_ttl_seconds) < 1:
         parser.error("max messages, max embeddings, and model TTL must be positive")
 
     poll, embeddings, worker = build_commands(
@@ -523,8 +681,12 @@ def main() -> None:
         scope=args.scope,
         company_cap=args.company_cap,
         company=args.company,
-        max_messages=args.max_messages,
-        max_embeddings=args.max_embeddings,
+        max_messages=max_messages,
+        max_embeddings=max_embeddings,
+        embedding_batch_size=budget.embedding_batch_size if budget else 16,
+        embedding_pause_seconds=budget.embedding_pause_seconds if budget else None,
+        enrichment_pause_seconds=budget.enrichment_pause_seconds if budget else None,
+        max_stage_seconds=max_stage_seconds,
     )
     if args.dry_run:
         print(json.dumps({
@@ -534,6 +696,7 @@ def main() -> None:
             "inference_provider": INFERENCE_PROVIDER,
             "inference_model": INFERENCE_MODEL,
             "worker": worker,
+            "budget": budget.__dict__ if budget else None,
         }, indent=2))
         return
 
@@ -544,6 +707,8 @@ def main() -> None:
         "started_at": datetime.now().astimezone().isoformat(),
         "steps": {},
     }
+    if budget is not None:
+        report["budget"] = budget.__dict__
 
     if not args.inference_only:
         report["steps"]["poll_publish"] = _run(poll, env=env)
@@ -560,8 +725,13 @@ def main() -> None:
         worker=worker,
         model_ttl_seconds=args.model_ttl_seconds,
         timeout_seconds=args.inference_timeout_seconds,
+        peek=peek_inference_work,
+        publish_active=is_publish_active if args.inference_only else None,
     )
     report["finished_at"] = datetime.now().astimezone().isoformat()
+    if report["status"] in ("idle", "skipped_publish_active"):
+        print(f"Daily cycle {report['status']} (no models loaded)")
+        return
     path = _write_report(report)
     if failure:
         raise SystemExit(f"{failure}; report: {path}")

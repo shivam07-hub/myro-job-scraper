@@ -1,7 +1,8 @@
 #!/bin/sh
 # Hourly laptop entry point (launchd: ops/launchd/com.myro.inference-drain.plist).
-# Railway publishes; this drains embeddings, then enrichment, with local LM Studio.
-# A drain still running from the last hour makes this a quiet skip (exit 0).
+# Checks Supabase queues first (~8ms, zero LM Studio load when empty or while a
+# local scrape/publish is active), drains a daytime or overnight Micro-safe
+# slice, and explicitly unloads both models as soon as each stage finishes.
 set -eu
 
 REPO="/Users/incognito/myro-job-scraper"
@@ -10,4 +11,4 @@ mkdir -p "$REPO/logs"
 
 cd "$REPO/scraper"
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') inference-only start" >> "$LOG"
-ENRICH_FORCE_LLM=1 /opt/anaconda3/bin/python daily_cycle.py --inference-only >> "$LOG" 2>&1
+ENRICH_FORCE_LLM=1 /opt/anaconda3/bin/python daily_cycle.py --inference-only --adaptive-budget >> "$LOG" 2>&1

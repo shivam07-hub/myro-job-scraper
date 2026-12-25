@@ -40,11 +40,18 @@ from enricher import (
     has_terminal_core_enrichment,
 )
 from writer import job_content_hash
-from lm_worker_lock import BUSY_EXIT_CODE, WorkerBusy, local_inference_lock
+from lm_worker_lock import (
+    BACKEND_UNAVAILABLE_EXIT,
+    BUSY_EXIT_CODE,
+    INFERENCE_UNAVAILABLE_EXIT,
+    WorkerBusy,
+    local_inference_lock,
+)
 
 # A loaded model answers a 1-token probe in well under this. An unloaded one
 # either stalls or errors, which is the signal we want before claiming work.
 INFERENCE_HEALTH_TIMEOUT_SECONDS = 30
+DEFAULT_WRITE_PAUSE_SECONDS = float(os.getenv("ENRICHMENT_WRITE_PAUSE_SECONDS", "0.25"))
 
 
 from environment import load_environment
@@ -87,6 +94,14 @@ class EnrichmentMessage:
 class ProcessOutcome:
     action: str
     pause: bool = False
+
+
+@dataclass(frozen=True)
+class ClaimedBatch:
+    queue_read: int
+    resolved_shared: int
+    resolved_skipped: int
+    items: list[tuple[EnrichmentMessage, dict]]
 
 
 class QueueBackend(Protocol):
@@ -212,21 +227,82 @@ class SupabaseEnrichmentStore:
             .execute()
         )
 
-    def apply(self, job: dict, source_hash: str) -> bool:
-        response = self.sb.rpc(
-            "apply_job_enrichment",
-            {
-                "p_job_id": str(job.get("job_id") or ""),
-                "p_source_content_hash": source_hash,
-                "p_job_summary": str(job.get("job_summary") or ""),
-                "p_role_domain": str(job.get("role_domain") or ""),
-                "p_skills": job.get("skills") or [],
-                "p_model": INFERENCE_MODEL,
-                "p_version": CORE_ENRICHMENT_VERSION,
-                "p_job_content_hash": job_content_hash(job),
-            },
-        ).execute()
+    def apply(self, job: dict, source_hash: str, *, msg_id: int | None = None) -> bool:
+        params: dict[str, object] = {
+            "p_job_id": str(job.get("job_id") or ""),
+            "p_source_content_hash": source_hash,
+            "p_job_summary": str(job.get("job_summary") or ""),
+            "p_role_domain": str(job.get("role_domain") or ""),
+            "p_skills": job.get("skills") or [],
+            "p_model": INFERENCE_MODEL,
+            "p_version": CORE_ENRICHMENT_VERSION,
+            "p_job_content_hash": job_content_hash(job),
+        }
+        if msg_id is not None:
+            params["p_msg_id"] = msg_id
+        response = self.sb.rpc("apply_job_enrichment", params).execute()
         return _rpc_bool(response.data)
+
+    def claim_batch(self, *, quantity: int, visibility_seconds: int) -> ClaimedBatch:
+        """One DB round trip: claim genuine LLM jobs and resolve role-shared /
+        stale / inactive messages inside SQL without shipping their TOAST JDs."""
+        data = self.sb.rpc(
+            "claim_job_enrichment_batch",
+            {
+                "p_qty": max(1, min(quantity, 100)),
+                "p_visibility_seconds": max(30, min(visibility_seconds, 7200)),
+                "p_version": CORE_ENRICHMENT_VERSION,
+            },
+        ).execute().data
+        payload = data if isinstance(data, dict) else {}
+        items: list[tuple[EnrichmentMessage, dict]] = []
+        for entry in payload.get("jobs") or []:
+            if not isinstance(entry, dict):
+                continue
+            job = entry.get("job")
+            if not isinstance(job, dict):
+                continue
+            job_id = str(job.get("job_id") or "").strip()
+            source_hash = str(entry.get("source_hash") or job.get("source_content_hash") or "").strip()
+            version = str(entry.get("version") or CORE_ENRICHMENT_VERSION).strip()
+            if not job_id or not source_hash:
+                continue
+            raw_msg_id = entry.get("msg_id")
+            msg_id = int(raw_msg_id) if raw_msg_id is not None else None
+            items.append((
+                EnrichmentMessage(
+                    msg_id=msg_id,
+                    read_count=int(entry.get("read_ct") or 1),
+                    job_id=job_id,
+                    source_hash=source_hash,
+                    version=version,
+                    claimed=True,
+                    priority=bool(entry.get("priority")),
+                ),
+                dict(job),
+            ))
+        return ClaimedBatch(
+            queue_read=int(payload.get("queue_read") or 0),
+            resolved_shared=int(payload.get("resolved_shared") or 0),
+            resolved_skipped=int(payload.get("resolved_skipped") or 0),
+            items=items,
+        )
+
+
+def _apply_and_archive(
+    store: EnrichmentStore,
+    queue: QueueBackend,
+    message: EnrichmentMessage,
+    enriched: dict,
+) -> bool:
+    if isinstance(store, SupabaseEnrichmentStore) and message.msg_id is not None:
+        applied = store.apply(enriched, message.source_hash, msg_id=message.msg_id)
+        if not applied:
+            _archive(queue, message)
+        return applied
+    applied = store.apply(enriched, message.source_hash)
+    _archive(queue, message)
+    return applied
 
 
 def process_message(
@@ -236,8 +312,9 @@ def process_message(
     queue: QueueBackend,
     enrich: Callable[[dict], dict] = enrich_job,
     max_attempts: int = 5,
+    prefetched_job: dict | None = None,
 ) -> ProcessOutcome:
-    job = store.fetch_job(message.job_id)
+    job = dict(prefetched_job) if prefetched_job is not None else store.fetch_job(message.job_id)
     if job is None:
         _archive(queue, message)
         return ProcessOutcome("missing_job")
@@ -315,7 +392,7 @@ def process_message(
             max_attempts=max_attempts,
         )
 
-    if not store.apply(enriched, message.source_hash):
+    if not _apply_and_archive(store, queue, message, enriched):
         # A source change or lifecycle transition won the race and the database
         # rejected a stale result, or the model returned no summary/role_domain.
         # Both are terminal for THIS message, so archiving is still correct.
@@ -327,10 +404,8 @@ def process_message(
         # with a constant `is_primary`.  Asserting a skill row here would now
         # stamp `not_applicable` on jobs for the sole reason that STAGE A had
         # not run yet, which is the same shape of fault in the other direction.
-        _archive(queue, message)
         return ProcessOutcome("apply_incomplete")
 
-    _archive(queue, message)
     return ProcessOutcome("complete")
 
 
@@ -449,6 +524,9 @@ def run_worker(
     store: EnrichmentStore | None = None,
     enrich: Callable[[dict], dict] = enrich_job,
     sleep: Callable[[float], object] = time.sleep,
+    write_pause_seconds: float = 0.0,
+    max_duration_seconds: float = 0.0,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> dict[str, int]:
     queue = queue or PgmqQueueBackend(sb)
     store = store or SupabaseEnrichmentStore(sb)
@@ -482,6 +560,8 @@ def run_worker(
             guarded, queue=queue, store=store, enrich=enrich, counts=counts,
             batch_size=batch_size, visibility_seconds=visibility_seconds,
             max_messages=max_messages, max_attempts=max_attempts,
+            sleep=sleep, write_pause_seconds=write_pause_seconds,
+            max_duration_seconds=max_duration_seconds, monotonic=monotonic,
         )
     except BackendUnavailable as exc:
         log.error("Supabase unavailable after %s tries; pausing: %s", MAX_BACKEND_FAILURES, exc)
@@ -500,10 +580,68 @@ def _drain(
     visibility_seconds: int,
     max_messages: int,
     max_attempts: int,
+    sleep: Callable[[float], object] = time.sleep,
+    write_pause_seconds: float = 0.0,
+    max_duration_seconds: float = 0.0,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> dict[str, int]:
     processed = 0
+    started_at = monotonic()
+
+    def time_capped() -> bool:
+        if max_duration_seconds > 0 and monotonic() - started_at >= max_duration_seconds:
+            counts["time_capped"] = 1
+            log.info(
+                "Enrichment wall-clock cap reached (%ss); stopping cleanly after %s jobs",
+                int(max_duration_seconds), processed,
+            )
+            return True
+        return False
+
+    claim_batch = getattr(store, "claim_batch", None)
+    if callable(claim_batch):
+        sql_resolved_cap = max(max_messages * 10, 500)
+        sql_resolved = 0
+        while processed < max_messages and sql_resolved < sql_resolved_cap:
+            if time_capped():
+                return counts
+            quantity = min(batch_size, max_messages - processed)
+            batch: ClaimedBatch = guarded(
+                claim_batch,
+                quantity=quantity,
+                visibility_seconds=visibility_seconds,
+            )
+            if batch.resolved_shared:
+                counts["answered_or_claimed"] = counts.get("answered_or_claimed", 0) + batch.resolved_shared
+                sql_resolved += batch.resolved_shared
+            if batch.resolved_skipped:
+                counts["skipped_in_sql"] = counts.get("skipped_in_sql", 0) + batch.resolved_skipped
+                sql_resolved += batch.resolved_skipped
+            if batch.queue_read == 0 and not batch.items:
+                break
+            for message, job in batch.items:
+                outcome = guarded(
+                    process_message,
+                    message,
+                    store=store,
+                    queue=queue,
+                    enrich=enrich,
+                    max_attempts=max_attempts,
+                    prefetched_job=job,
+                )
+                counts[outcome.action] = counts.get(outcome.action, 0) + 1
+                processed += 1
+                suffix = " (priority)" if message.priority else ""
+                log.info("%s: %s%s", message.job_id, outcome.action, suffix)
+                if outcome.pause or processed >= max_messages or time_capped():
+                    return counts
+                if write_pause_seconds > 0:
+                    sleep(write_pause_seconds)
+        return counts
 
     while processed < max_messages:
+        if time_capped():
+            return counts
         quantity = min(batch_size, max_messages - processed)
         # Personalized search requests only raise database priority.  Claim
         # those rows atomically before reading the normal durable queue; the
@@ -522,8 +660,10 @@ def _drain(
             counts[outcome.action] = counts.get(outcome.action, 0) + 1
             processed += 1
             log.info("%s: %s (priority)", message.job_id, outcome.action)
-            if outcome.pause or processed >= max_messages:
+            if outcome.pause or processed >= max_messages or time_capped():
                 return counts
+            if write_pause_seconds > 0:
+                sleep(write_pause_seconds)
         if priority:
             continue
 
@@ -553,8 +693,10 @@ def _drain(
             counts[outcome.action] = counts.get(outcome.action, 0) + 1
             processed += 1
             log.info("%s: %s", message.job_id, outcome.action)
-            if outcome.pause or processed >= max_messages:
+            if outcome.pause or processed >= max_messages or time_capped():
                 return counts
+            if write_pause_seconds > 0:
+                sleep(write_pause_seconds)
     return counts
 
 
@@ -600,6 +742,8 @@ def main() -> None:
     parser.add_argument("--visibility-seconds", type=int, default=900)
     parser.add_argument("--max-messages", type=int, default=100)
     parser.add_argument("--max-attempts", type=int, default=5)
+    parser.add_argument("--write-pause-seconds", type=float, default=DEFAULT_WRITE_PAUSE_SECONDS)
+    parser.add_argument("--max-duration-seconds", type=float, default=0.0)
     parser.add_argument(
         "--skip-local-preflight",
         action="store_true",
@@ -630,13 +774,17 @@ def main() -> None:
                 visibility_seconds=max(30, min(args.visibility_seconds, 7200)),
                 max_messages=args.max_messages,
                 max_attempts=args.max_attempts,
+                write_pause_seconds=max(0.0, args.write_pause_seconds),
+                max_duration_seconds=max(0.0, args.max_duration_seconds),
             )
     except WorkerBusy as exc:
         log.error("%s", exc)
         raise SystemExit(BUSY_EXIT_CODE) from exc
     log.info("Enrichment worker complete: %s", counts or {"queue_empty": 1})
-    if counts.get("inference_unavailable") or counts.get("quota_retry") or counts.get("backend_unavailable"):
-        raise SystemExit(4)
+    if counts.get("backend_unavailable"):
+        raise SystemExit(BACKEND_UNAVAILABLE_EXIT)
+    if counts.get("inference_unavailable") or counts.get("quota_retry"):
+        raise SystemExit(INFERENCE_UNAVAILABLE_EXIT)
 
 
 if __name__ == "__main__":
